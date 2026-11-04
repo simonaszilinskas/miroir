@@ -296,6 +296,13 @@ class Demo:
         write_state(self.state_path, state)
         return state
 
+    def at_rest_eur_per_hour(self, state: DemoState) -> float:
+        """What stays billed with the machine off."""
+        return rest_eur_per_hour(extra_gb=state.extra_gb)
+
+    def month_at_rest(self, state: DemoState) -> float:
+        return self.at_rest_eur_per_hour(state) * HOURS_PER_MONTH
+
     def check_budget(self, hours: float, offer: Offer = DEMO_OFFER) -> None:
         spent = self.ledger.total_eur() + self.ledger.held_eur()  # machines alive in other runs
         worst = hours * offer.eur_per_hour

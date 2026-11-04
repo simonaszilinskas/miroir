@@ -21,6 +21,7 @@ from miroir.jobs.demo import (
     DEMO_OFFER,
     Demo,
     DemoMachine,
+    DemoState,
     WatchRule,
     caddyfile,
     container_commands,
@@ -233,6 +234,12 @@ def test_a_machine_that_powered_itself_off_is_billed_until_it_stopped(settings: 
     demo.settle(found)
     session = next(line for line in ledger(settings) if line["purpose"] == "demo")
     assert session["minutes"] == 70
+
+
+def test_the_month_at_rest_counts_the_crop_volume(settings: Settings) -> None:
+    demo = Demo(settings, _api(FakeApi()), Clock())
+    assert demo.month_at_rest(DemoState()) == pytest.approx(13.14, abs=0.01)
+    assert demo.month_at_rest(DemoState(extra_gb=200)) == pytest.approx(32.12, abs=0.01)
 
 
 def test_power_on_adds_the_key_tag_the_boot_needs(settings: Settings) -> None:

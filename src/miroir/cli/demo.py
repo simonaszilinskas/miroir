@@ -52,10 +52,10 @@ def _need_running() -> tuple[Demo, DemoMachine, Shell]:
     return demo, machine, demo_shell(demo.settings, machine.address)
 
 
-def _month_at_rest() -> str:
-    from miroir.jobs.demo import HOURS_PER_MONTH, rest_eur_per_hour  # noqa: PLC0415
+def _month_at_rest(demo: Demo) -> str:
+    from miroir.jobs.demo import read_state  # noqa: PLC0415
 
-    return f"€{rest_eur_per_hour() * HOURS_PER_MONTH:.2f} a month"
+    return f"€{demo.month_at_rest(read_state(demo.state_path)):.2f} a month"
 
 
 @app.command("create")
@@ -63,10 +63,11 @@ def demo_create(index: DemoIndex = DEMO_INDEX) -> None:
     """Make the demo machine (once): flexible IP, L4 machine, image, index, HTTPS. 12 min."""
     from miroir.jobs.demo import create_site  # noqa: PLC0415
 
-    machine, waited = create_site(_demo(), index)
+    demo = _demo()
+    machine, waited = create_site(demo, index)
     typer.echo(f"site up at {machine.url} ({waited:.0f} s after install)")
     typer.echo(
-        f"off between demos it costs {_month_at_rest()}; "
+        f"off between demos it costs {_month_at_rest(demo)}; "
         "`uv run miroir demo down` powers it off now"
     )
 
@@ -138,12 +139,13 @@ def demo_up(
 @app.command("down")
 def demo_down() -> None:
     """Power the demo machine off. Its disk and address stay; only they are billed."""
-    from miroir.jobs.demo import rest_eur_per_hour  # noqa: PLC0415
+    from miroir.jobs.demo import read_state  # noqa: PLC0415
 
     demo, machine = _need_demo()
     demo.power_off(machine)
+    hourly = demo.at_rest_eur_per_hour(read_state(demo.state_path))
     typer.echo(
-        f"off; at rest €{rest_eur_per_hour():.3f} an hour ({_month_at_rest()}). "
+        f"off; at rest €{hourly:.3f} an hour ({_month_at_rest(demo)}). "
         f"Spent on Scaleway so far: €{demo.ledger.total_eur():.2f}"
     )
 
@@ -166,7 +168,7 @@ def demo_status() -> None:
         if seen is not None:
             typer.echo(f"last visitor {seen:.0f} min ago")
     typer.echo(
-        f"at rest {_month_at_rest()}; spent on Scaleway: €{demo.ledger.total_eur():.2f} "
+        f"at rest {_month_at_rest(demo)}; spent on Scaleway: €{demo.ledger.total_eur():.2f} "
         f"of €{demo.settings.scw_budget_eur:.2f}"
     )
 
