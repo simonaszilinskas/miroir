@@ -193,6 +193,7 @@ class SearchService:
         # held Python's lock and the first photo search took 27 s instead of 0.3 s.
         self._tools = ToolSearch(self.engine)
         self._tools.warm()
+        torch.cuda.empty_cache()  # what loading left cached is searches' room on a full L4
         logger.info("search service ready in %.0f s", time.monotonic() - start)
 
     def detect(self, jpeg: bytes) -> Outlines:

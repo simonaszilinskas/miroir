@@ -22,8 +22,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import threading
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -50,29 +50,30 @@ CPU_NOTICE = (
 class InProcessBackend:
     """The search backend (`miroir.web.app.SearchBackend`) with the models in this process.
 
-    One GPU call at a time: a search, an outline or a conversation's search waits for the one
-    before it, so two visitors never load the GPU's memory twice."""
+    One GPU call at a time, always on the same thread: a search, an outline or a conversation's
+    search waits for the one before it, so two visitors never load the GPU's memory twice. Each
+    thread that touches the GPU costs CUBLAS memory of its own, and with crops the L4 has none
+    to spare (CUBLAS_STATUS_ALLOC_FAILED, 2026-11-04)."""
 
     def __init__(self, service: SearchService) -> None:
         self._service = service
-        self._gpu = threading.Lock()
+        self._gpu = ThreadPoolExecutor(max_workers=1, thread_name_prefix="gpu")
 
-    def _locked[T](self, work: Callable[[], T]) -> T:
-        with self._gpu:
-            return work()
+    async def _on_gpu[T](self, work: Callable[[], T]) -> T:
+        return await asyncio.get_running_loop().run_in_executor(self._gpu, work)
 
     async def search(self, request: SearchRequest) -> SearchResponse:
         engine = self._service.engine
-        return await asyncio.to_thread(self._locked, lambda: engine.search(request))
+        return await self._on_gpu(lambda: engine.search(request))
 
     async def warm(self) -> None:
         return None  # the models are loaded before the site listens
 
     async def detect(self, jpeg: bytes) -> Outlines:
-        return await asyncio.to_thread(self._locked, lambda: self._service.detect(jpeg))
+        return await self._on_gpu(lambda: self._service.detect(jpeg))
 
     async def tool_search(self, query: ToolQuery) -> ToolHits:
-        return await asyncio.to_thread(self._locked, lambda: self._service.tool_search(query))
+        return await self._on_gpu(lambda: self._service.tool_search(query))
 
 
 def serve_site(settings: Settings, *, index: Path, state: Path, port: int) -> None:
