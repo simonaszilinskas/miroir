@@ -88,6 +88,14 @@ function Timeline({ items, working }: { items: Item[]; working: boolean }) {
               <p className="mr-node-say">{item.text}</p>
             </Node>
           );
+        if (item.kind === "past")
+          return (
+            <Node key={`p${item.key}`} icon="ri-flag-line" state="done">
+              <p className="mr-node-label">Résultats proposés</p>
+              {item.summary && <p className="mr-node-say">{item.summary}</p>}
+              <Thumbs thumbs={item.thumbs} label="Résultats proposés" />
+            </Node>
+          );
         if (item.kind === "you")
           return (
             <Node key={`u${item.key}`} icon="ri-user-line" state="you">

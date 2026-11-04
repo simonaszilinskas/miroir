@@ -24,7 +24,9 @@ export type SayItem = { kind: "say"; key: number; text: string };
 export type AskItem = { kind: "ask"; key: number; text: string; about: string; answer?: string };
 /** What the visitor wrote of their own accord, after results. */
 export type YouItem = { kind: "you"; key: number; text: string };
-export type Item = StepItem | SayItem | AskItem | YouItem;
+/** Results the visitor asked the model to go beyond: they stay in the timeline. */
+export type PastItem = { kind: "past"; key: number; summary: string; thumbs: Thumb[] };
+export type Item = StepItem | SayItem | AskItem | YouItem | PastItem;
 
 export type Pending =
   | { kind: "question"; text: string; choices: string[]; about: string; position: boolean; region: boolean }
@@ -95,12 +97,16 @@ function stop(state: AgentState, now: number): AgentState {
 function reduce(state: AgentState, action: Action): AgentState {
   if (action.type === "failed") return { ...stop(state, action.now), error: action.text };
   if (action.type === "answered") {
-    const last = state.items[state.items.length - 1];
+    const past: Item[] = state.found
+      ? [{ kind: "past", key: (keys += 1), summary: state.found.summary, thumbs: state.found.cards }]
+      : [];
+    const before = [...state.items, ...past];
+    const last = before[before.length - 1];
     const items: Item[] =
       last?.kind === "ask" && last.answer === undefined
-        ? [...state.items.slice(0, -1), { ...last, answer: action.text }]
-        : [...state.items, { kind: "you", key: (keys += 1), text: action.text }];
-    return { ...state, items, pending: null, working: true, error: null, turnStart: action.now };
+        ? [...before.slice(0, -1), { ...last, answer: action.text }]
+        : [...before, { kind: "you", key: (keys += 1), text: action.text }];
+    return { ...state, items, found: null, pending: null, working: true, error: null, turnStart: action.now };
   }
   const event = action.event;
   const started = state.turnStart ?? action.now;
