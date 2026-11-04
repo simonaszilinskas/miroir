@@ -4,8 +4,9 @@ The crops' whole vectors are read a few thousand rows at a time per search, from
 do not fit beside the system, the job image, the weights and `pop-all` on a 100 GB root
 volume. `add_crop_volume` makes a volume, attaches it to a machine, formats it if it is new
 and mounts it where the bundle keeps them (`<web-index>/<bundle>/crops_whole`), listed in
-`/etc/fstab` so it comes back at every boot. Used by the measuring job machine, and once by
-`miroir demo crops-volume` on the demo machine.
+`/etc/fstab` so it comes back at every boot. Docker waits for that mount: `nofail` alone lets
+it start first, and the site would then see an empty folder until the next restart. Used by
+the measuring job machine, and by `miroir demo crops` on the demo machine.
 """
 
 from __future__ import annotations
@@ -33,7 +34,9 @@ def mount_point(web_index: str, bundle: str) -> str:
 
 def mount_script(volume_id: str, mount: str) -> str:
     """Finds the volume's disk (by its id, else the one disk with nothing on it), formats it
-    when it holds no file system, and mounts it at `mount` now and at every boot."""
+    when it holds no file system, and mounts it at `mount` now and at every boot, before
+    Docker. Docker only wants the mount: without the volume it still starts, so the machine's
+    watcher still powers it off."""
     vid, where = shlex.quote(volume_id), shlex.quote(mount)
     return f"""set -e
 dev=""
@@ -51,6 +54,11 @@ uuid=$(blkid -s UUID -o value "$dev")
 mkdir -p {where}
 grep -q "$uuid" /etc/fstab || echo "UUID=$uuid {mount} ext4 defaults,nofail 0 2" >> /etc/fstab
 mountpoint -q {where} || mount {where}
+unit=$(systemd-escape -p --suffix=mount {where})
+mkdir -p /etc/systemd/system/docker.service.d
+printf '[Unit]\nWants=%s\nAfter=%s\n' "$unit" "$unit" \
+  > /etc/systemd/system/docker.service.d/miroir-crops.conf
+systemctl daemon-reload
 df -h {where} | tail -1
 """
 

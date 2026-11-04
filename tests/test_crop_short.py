@@ -418,3 +418,13 @@ def test_the_mount_script_formats_only_an_empty_disk_and_mounts_it_at_every_boot
     assert 'blkid "$dev" > /dev/null || mkfs.ext4' in script
     assert "nofail" in script
     assert mount_point("/opt/miroir/web-index", "b") == "/opt/miroir/web-index/b/crops_whole"
+
+
+def test_docker_waits_for_the_crop_volume_at_boot_but_starts_without_it() -> None:
+    # `nofail` does not order the mount before Docker: the site could bind an empty folder.
+    script = mount_script("abc-123", "/opt/miroir/web-index/b/crops_whole")
+    assert "systemd-escape -p --suffix=mount /opt/miroir/web-index/b/crops_whole" in script
+    assert "docker.service.d" in script
+    assert "Wants=" in script  # without the volume Docker still starts: the watcher must run
+    assert "After=" in script
+    assert "Requires" not in script
