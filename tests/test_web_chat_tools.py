@@ -250,3 +250,8 @@ def test_a_broad_period_keeps_only_records_of_that_period() -> None:
     }
     mask = search.mask(ToolFilters(periods=("Moyen Âge",)))
     assert {e for i, e in enumerate(catalog.entity_ids) if mask[i]} == broad
+
+
+def test_a_filter_on_memoire_tells_the_model_it_is_not_the_base_key() -> None:
+    note = chat_prompts.filters_note(Filters(collections=("memoire",)))
+    assert "not the base key" in note

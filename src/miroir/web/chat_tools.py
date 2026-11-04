@@ -318,7 +318,14 @@ _FILTERS_SCHEMA: dict[str, JSON] = {
         "wrong guess loses the answer)."
     ),
     "properties": {
-        "base": {"type": "array", "items": {"type": "string", "enum": list(_BASES)}},
+        "base": {
+            "type": "array",
+            "items": {"type": "string", "enum": list(_BASES)},
+            "description": (
+                "What the record is about. memoire here means a photo tied to no building or "
+                "object: for the Mémoire collection, use collection."
+            ),
+        },
         "collection": {
             "type": "array",
             "items": {"type": "string", "enum": list(COLLECTION_LABELS)},

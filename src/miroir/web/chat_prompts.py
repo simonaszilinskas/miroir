@@ -213,7 +213,7 @@ def filters_note(filters: Filters) -> str:
     parts: list[str] = []
     if filters.collections:
         names = ", ".join(COLLECTION_LABELS.get(c, c) for c in filters.collections)
-        parts.append(f"collection {list(filters.collections)} ({names})")
+        parts.append(f"collection {list(filters.collections)} ({names}; not the base key)")
     if filters.region:
         parts.append(f"région {filters.region} (no région key: name its départements)")
     for key, value in (
