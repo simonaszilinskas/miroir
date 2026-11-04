@@ -726,8 +726,8 @@ def container_commands(
 
 def idle_command(minutes: int | None) -> str:
     """Sets this session's idle limit (the watcher reads it each minute); None restores the
-    default by removing the file. The file lives in state/, so a reboot keeps it: `up`
-    always writes or removes it."""
+    default by removing the file. The file lives in state/ and a reboot keeps it, but the
+    watcher ignores it once it is older than the boot (`read_idle_minutes`)."""
     path = f"{ROOT}/state/{IDLE_FILE}"
     return f"rm -f {path}" if minutes is None else f"echo {int(minutes)} > {path}"
 
@@ -754,8 +754,12 @@ def should_power_off(
     return None
 
 
-def read_idle_minutes(path: Path, default: int) -> int:
+def read_idle_minutes(path: Path, default: int, *, booted: float = 0.0) -> int:
+    """This session's limit, or the default when no `up` wrote one since the boot: a boot
+    from the wake page has no Mac to reset an `--idle-minutes` left by an earlier session."""
     try:
+        if path.stat().st_mtime < booted:
+            return default
         return max(1, int(path.read_text(encoding="utf-8").strip()))
     except (FileNotFoundError, ValueError):
         return default
@@ -784,7 +788,7 @@ def watch_idle(
 
     started = boot_time() if booted is None else booted
     while True:
-        idle = read_idle_minutes(state / IDLE_FILE, idle_minutes)
+        idle = read_idle_minutes(state / IDLE_FILE, idle_minutes, booted=started)
         rule = WatchRule(idle * 60.0, max_hours * 3600.0)
         reason = should_power_off(
             rule, now=clock(), booted=started, last_visit=last_visit(state / LAST_VISIT)

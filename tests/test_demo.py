@@ -30,6 +30,7 @@ from miroir.jobs.demo import (
     hostname,
     minutes_since_visit,
     pull_chat_logs,
+    read_idle_minutes,
     read_state,
     rest_eur_per_hour,
     should_power_off,
@@ -390,6 +391,15 @@ def test_the_watcher_calls_power_off_and_reads_the_sessions_idle_limit(
     assert why == "no visitor for 5 min"
     assert clock.now == 5 * 60
     assert fake.actions[-1] == ("s1", "poweroff")
+
+
+def test_an_idle_limit_from_an_earlier_boot_is_ignored(tmp_path: Path) -> None:
+    # `demo up --idle-minutes 5` once; a later boot with no Mac must get the default back.
+    path = tmp_path / "idle-minutes"
+    path.write_text("5\n")
+    os.utime(path, (1000.0, 1000.0))
+    assert read_idle_minutes(path, 60, booted=2000.0) == 60
+    assert read_idle_minutes(path, 60, booted=500.0) == 5
 
 
 # --- what goes to the machine ------------------------------------------------------------------
