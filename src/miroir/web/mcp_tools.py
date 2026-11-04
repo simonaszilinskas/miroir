@@ -316,6 +316,9 @@ class McpTools:
                 msg = "unknown or expired conversation_id: start again without it"
                 raise ToolCallError(msg)
             region = await self.photo(region_image_url, None)
+            if region is not None and c.pending is None:
+                msg = "no question is open: send the framed image in reply to one"
+                raise ToolCallError(msg)
             if reply.strip() or region is not None:
                 self._allow(caller, self.agent_limit)
                 kind = Visit.MESSAGE

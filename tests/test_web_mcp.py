@@ -601,6 +601,29 @@ def test_agent_turns_are_limited_per_token() -> None:
         run(tools.delegate("chatgpt", request="église"))
 
 
+def test_a_framed_image_with_no_open_question_is_refused_before_any_spend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = make_app()
+    site: Site = app.state.site
+    tools = McpTools(site=site, publishable=Publishable(()), photos=PhotoFetcher())
+    first = run(tools.delegate("chatgpt", request="église"))
+    cid = first.conversation_id
+    assert cid
+    agent = site.chat
+    assert agent is not None
+    c = agent.get("mcp:chatgpt", cid)
+    assert c is not None
+    c.pending = None
+
+    async def photo(*_: object) -> bytes:
+        return h.photo(90)
+
+    monkeypatch.setattr(tools, "photo", photo)
+    with pytest.raises(ToolCallError, match="no question is open"):
+        run(tools.delegate("chatgpt", conversation_id=cid, region_image_url="https://x/p.png"))
+
+
 # --- image links -------------------------------------------------------------------------------
 
 
