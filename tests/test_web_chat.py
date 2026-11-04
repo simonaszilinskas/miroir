@@ -22,6 +22,7 @@ from miroir.web.catalog import Filters
 from miroir.web.chat import (
     BRIEF,
     ChatService,
+    FileSpend,
     Limits,
     MemorySpend,
     ThumbSource,
@@ -581,6 +582,14 @@ def test_spending_adds_up_per_day() -> None:
         cid = rig.start()
         rig.send(cid, "goal", EXACT)
         assert asyncio.run(spend.spent("2026-10-16")) == pytest.approx(0.02)
+
+
+def test_a_day_file_is_replaced_whole(tmp_path: Path) -> None:
+    path = tmp_path / "chat-days.json"
+    spend = FileSpend(path)
+    asyncio.run(spend.add("2026-10-16", 0.5))
+    assert not [p for p in tmp_path.iterdir() if p != path]
+    assert asyncio.run(spend.spent("2026-10-16")) == pytest.approx(0.5)
 
 
 # --- the page and the tools ------------------------------------------------------------------

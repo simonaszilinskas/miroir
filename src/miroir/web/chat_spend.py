@@ -16,6 +16,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
 
+from miroir.jobs.durable import write_atomic
+
 
 class SpendStore(Protocol):
     """Dollars spent per UTC day, shared by every conversation."""
@@ -59,7 +61,7 @@ class FileSpend:
         days = self._days()
         days[day] = days.get(day, 0.0) + usd
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(json.dumps(days, indent=1) + "\n", encoding="utf-8")
+        write_atomic(self._path, (json.dumps(days, indent=1) + "\n").encode())
         return days[day]
 
 
