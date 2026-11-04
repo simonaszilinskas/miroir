@@ -200,6 +200,22 @@ def test_a_bundle_is_read_with_its_crops(tmp_path: Path) -> None:
     assert SiteBundle.load(tmp_path).crops is not None
 
 
+def test_a_set_with_no_query_left_is_asked_empty_not_a_crash() -> None:
+    bundle, _, a7, a3 = _pair(building=True)
+    gone = Query("q", "T1", "PA1", "not-in-the-run", ("PA1",), ())
+    sets = query_sets(
+        bundle.catalog,
+        {"T1": [gone]},
+        gallery=(_run(a7), _run(a3)),
+        commons=None,
+        chroma={},
+    )
+    assert sets["T1"].query_ids == ()
+    assert sets["T1"].a3.shape == (0, 12)
+    assert site_search(bundle, sets["T1"], top=3) == []
+    assert score_sets(bundle, sets) == {}
+
+
 def test_a_colour_building_photo_goes_to_the_colour_bucket() -> None:
     bundle, _, a7, a3 = _pair(building=True)
     grey, colour = (site_search(bundle, _asked(a7, a3, c, (0,)), top=1)[0] for c in (0.5, 30.0))
