@@ -33,6 +33,7 @@ PAGE_SIDE = 1400
 PAGE_IMAGES = 24
 
 Ints = NDArray[np.int64]
+Floats = NDArray[np.float32]
 Bools = NDArray[np.bool_]
 
 #: Every POP base the index may hold: the July exports had the first three, all of POP
@@ -205,6 +206,9 @@ class Catalog:
         self.record_entity: Ints = np.fromiter(
             (self.entity_row[r.entity_id] for r in self.records), np.int64, len(self.records)
         )
+        has_image = np.zeros(len(self.records), dtype=np.bool_)
+        has_image[self.image_record[self.image_record >= 0]] = True
+        self._records_without_image: Ints = np.flatnonzero(~has_image)
         # Images sorted by entity, for a max per entity with `np.maximum.reduceat`.
         self.entity_order: Ints = np.argsort(self.image_entity, kind="stable")
         sorted_entities = self.image_entity[self.entity_order]
@@ -303,6 +307,19 @@ class Catalog:
         )
 
     # --- entities --------------------------------------------------------------------------
+
+    def image_words(self, per_record: Floats) -> Floats:
+        """Each image's word score from a score per record: its own record's or, when better,
+        the best of the records of its entity that hold no image (a Palissy record whose
+        photos Mémoire holds). Their words would otherwise reach no image."""
+        records = self.image_record
+        own = np.where(records >= 0, per_record[np.maximum(records, 0)], 0.0).astype(np.float32)
+        matching = self._records_without_image[per_record[self._records_without_image] > 0]
+        if not matching.size:
+            return own
+        best = np.zeros(self.entity_count, dtype=np.float32)
+        np.maximum.at(best, self.record_entity[matching], per_record[matching])
+        return np.maximum(own, best[self.image_entity])
 
     def entity_image_rows(self, entity: int) -> Ints:
         """Image rows of one entity (by entity row), in catalog order."""

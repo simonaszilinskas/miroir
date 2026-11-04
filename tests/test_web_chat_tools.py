@@ -14,6 +14,7 @@ from miroir.eval.bm25 import tokens
 from miroir.records.bases import Base, base_of, place_key
 from miroir.records.model import Collection
 from miroir.web import facets
+from miroir.web.catalog import Catalog, CatalogData
 from miroir.web.chat import ThumbSource
 from miroir.web.chat_tools import BEST, BY_NAME
 from miroir.web.engine import Engine, PhotoCosines
@@ -176,3 +177,19 @@ def test_the_model_reads_which_filter_value_is_unknown_and_may_search_again() ->
     assert refused.startswith("error: unknown commune 'Tolouse' (did you mean Toulouse?)")
     assert "Nothing was searched" in refused
     assert searched.startswith("text_search 'église'")
+
+
+def test_a_word_only_in_a_record_without_a_photo_finds_its_entity() -> None:
+    base, encoders = h.engine(building=False)
+    linked = h.record("PM1", "OBJ2", "palissy", title="Zorglub")
+    catalog = Catalog(CatalogData(base.catalog.images, (*base.catalog.records, linked)))
+    engine = Engine(
+        catalog=catalog,
+        routing=base.routing,
+        guess=base.guess,
+        encoders=encoders,
+        gallery=base.gallery,
+    )
+    found = ToolSearch(engine).run(ToolQuery(SearchKind.TEXT, text="zorglub"))
+    assert found.words_found
+    assert [hit.entity_id for hit in found.hits] == ["OBJ2"]

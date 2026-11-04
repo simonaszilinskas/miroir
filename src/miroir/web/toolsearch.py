@@ -256,11 +256,7 @@ class ToolSearch:
         per_record = self.engine.bm25.scores(text).astype(np.float32)
         if not bool((per_record > 0).any()):
             return ToolHits((), words_found=False)
-        records = catalog.image_record
-        per_image = np.where(records >= 0, per_record[np.maximum(records, 0)], 0.0).astype(
-            np.float32
-        )
-        per_image = self._shown(per_image, query)
+        per_image = self._shown(catalog.image_words(per_record), query)
         # Only entities holding a word are listed.
         best = ranking.entity_max(per_image, catalog)
         fused = ranking.min_max(np.where(best > 0, best, -np.inf).astype(np.float32))

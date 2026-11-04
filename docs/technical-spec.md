@@ -454,7 +454,7 @@ Words alone work too: the model then has text search, thumbnails and questions, 
 | Tool | Does |
 |---|---|
 | `image_search(source, model, a7_weight, top_k, filters)` | The photo or the framed part, against the live index: `auto` (G5's routed weight), `A7`, `A3` or `mix`. An archive print on its card is searched without the card, as the site does |
-| `text_search(query, top_k, filters)` | BM25 over record text; lists only records holding a word |
+| `text_search(query, top_k, filters)` | BM25 over record text; lists only records holding a word. A record with no image of its own lends its words to its entity's images (`Catalog.image_words`), so a Palissy record whose photos Mémoire holds is found by its own words |
 | `view_results(entity_ids)` | Up to 8 entities the model has seen, each its image closest to the photo, as 256 px thumbnails |
 | `read_record(entity_ids)` | The records of up to 3 entities the model has seen: title, kind, authors, dates, place and the first 600 characters of the description, 3 records an entity at most. The model checks a pick against the photo before it shows it, and takes exact words from it for `text_search`. Not a search: it uses up none |
 | `more_like(entity_id, model, a7_weight, top_k, filters)` | Records that look like one the model has seen, from that record's stored vectors (the image it looked at, else its cover); `mix` (half each), `A7` or `A3`. No model runs: the GPU container multiplies stored rows (`Engine.stored_cosines`). The record itself is left out |

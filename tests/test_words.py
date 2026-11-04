@@ -13,6 +13,7 @@ from miroir.eval.words import Draw, Length, Register, parse_written
 from miroir.eval.wordsearch import Signals, hit_at, ranks, weighted
 from miroir.records.model import Collection
 from miroir.web import ranking
+from miroir.web.catalog import Catalog, CatalogData
 from miroir.web.engine import word_signals
 from miroir.web.routing import (
     ROUTING_FILE,
@@ -78,6 +79,50 @@ def test_word_signals_hide_masked_images_from_both_signals() -> None:
     assert bm25_signal.per_entity[hidden_entity] == -np.inf
     only_a7 = word_signals(catalog, a7, bm25, mask, TextWeights(1.0, 0.0))
     assert len(only_a7) == 1
+
+
+def _with_a_linked_record() -> Catalog:
+    """OBJ2's photo belongs to a Rose Valland record; a Palissy record of OBJ2 has no photo."""
+    base = web_helpers.catalog()
+    linked = web_helpers.record("PM1", "OBJ2", "palissy", title="Retable de Vétheuil")
+    return Catalog(CatalogData(base.images, (*base.records, linked)))
+
+
+def test_an_image_takes_the_words_of_its_entity_s_record_without_a_photo() -> None:
+    catalog = _with_a_linked_record()
+    row = next(i for i, r in enumerate(catalog.records) if r.ref == "PM1")
+    per_record = np.zeros(len(catalog.records), dtype=np.float32)
+    per_record[row] = 3.0
+    per_image = catalog.image_words(per_record)
+    assert per_image[catalog.image_row["r1"]] == 3.0
+    assert per_image[catalog.image_row["j1"]] == 0.0
+
+
+def test_an_image_keeps_its_own_record_s_better_score() -> None:
+    catalog = _with_a_linked_record()
+    per_record = np.zeros(len(catalog.records), dtype=np.float32)
+    per_record[next(i for i, r in enumerate(catalog.records) if r.ref == "PM1")] = 3.0
+    per_record[next(i for i, r in enumerate(catalog.records) if r.ref == "AP2")] = 2.0
+    per_record[next(i for i, r in enumerate(catalog.records) if r.ref == "RV1")] = 5.0
+    per_image = catalog.image_words(per_record)
+    assert per_image[catalog.image_row["r1"]] == 5.0  # its own record's
+    assert per_image[catalog.image_row["m2"]] == 2.0  # a record with a photo stays on its photo
+    assert per_image[catalog.image_row["m1"]] == 0.0
+
+
+def test_word_signals_read_a_record_without_a_photo_and_keep_the_mask() -> None:
+    catalog = _with_a_linked_record()
+    row = next(i for i, r in enumerate(catalog.records) if r.ref == "PM1")
+    a7 = np.zeros(len(catalog.images), dtype=np.float32)
+    per_record = np.zeros(len(catalog.records), dtype=np.float32)
+    per_record[row] = 3.0
+    entity = catalog.entity_row["OBJ2"]
+    mask = np.ones(len(catalog.images), dtype=bool)
+    _, bm25 = word_signals(catalog, a7, per_record, mask, TextWeights(0.5, 0.5))
+    assert bm25.per_entity[entity] == 3.0
+    mask[catalog.image_row["r1"]] = False
+    _, bm25 = word_signals(catalog, a7, per_record, mask, TextWeights(0.5, 0.5))
+    assert bm25.per_entity[entity] == -np.inf
 
 
 def test_the_site_searches_words_with_the_tuned_weights() -> None:

@@ -645,12 +645,10 @@ def word_signals(
     weights: TextWeights,
 ) -> list[ranking.Signal]:
     """The two word signals per entity, weighted: the A7 text vector's cosine with every
-    image (`a7`, in catalog order) and BM25 over the record text, each image taking its
-    record's score. Images `mask` removes score -inf. T7 scoring (`miroir.eval.wordsearch`)
-    calls this too, so the measured ranking is the site's."""
-    records = catalog.image_record
-    bm25 = np.where(records >= 0, bm25_per_record[np.maximum(records, 0)], 0.0)
-    bm25 = np.where(mask, bm25, -np.inf).astype(np.float32)
+    image (`a7`, in catalog order) and BM25 over the record text (`Catalog.image_words`).
+    Images `mask` removes score -inf. T7 scoring (`miroir.eval.wordsearch`) calls this too, so
+    the measured ranking is the site's."""
+    bm25 = np.where(mask, catalog.image_words(bm25_per_record), -np.inf).astype(np.float32)
     signals = [
         ranking.Signal(ranking.entity_max(np.where(mask, a7, -np.inf), catalog), weights.a7),
         ranking.Signal(ranking.entity_max(bm25, catalog), weights.bm25),
