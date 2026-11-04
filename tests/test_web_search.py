@@ -178,6 +178,8 @@ def test_domain_and_period_filters_use_tidied_values() -> None:
         (["1724"], ("18e siècle",)),
         (["XIIe siècle"], ("Moyen Âge",)),
         (["paléolithique supérieur"], ("Préhistoire",)),
+        (["Préhistoire"], ("Préhistoire",)),
+        (["Moyen Âge"], ("Moyen Âge",)),
         (["3e quart 3e siècle"], ("Antiquité",)),
         ([], ()),
     ],

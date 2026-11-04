@@ -13,10 +13,10 @@ from PIL import Image as PILImage
 from miroir.eval.bm25 import tokens
 from miroir.records.bases import Base, base_of, place_key
 from miroir.records.model import Collection
-from miroir.web import facets
-from miroir.web.catalog import Catalog, CatalogData
+from miroir.web import chat_prompts, facets
+from miroir.web.catalog import Catalog, CatalogData, Filters
 from miroir.web.chat import ThumbSource
-from miroir.web.chat_tools import BEST, BY_NAME
+from miroir.web.chat_tools import BEST, BY_NAME, ArgumentError, parse_filters
 from miroir.web.engine import Engine, PhotoCosines
 from miroir.web.publishable import Publishable
 from miroir.web.toolsearch import SearchKind, ToolFilters, ToolQuery, ToolSearch
@@ -31,14 +31,17 @@ def brute_mask(engine: Engine, filters: ToolFilters) -> list[str]:
     for row, entity in enumerate(catalog.entity_ids):
         records = catalog.entity_records(row)
         base = base_of(Collection(records[0].collection), records[0].entity_id)
+        collections = {r.collection for r in records}
         communes = {place_key(r.commune) for r in records if r.commune}
         depts = {place_key(r.departement) for r in records if r.departement}
         domains = {w for r in records for w in facets_words((*r.domain, *r.denomination))}
         words = {w for r in records for w in facets_words(r.period)}
         broad = {p for r in records for p in facets.periods(r.period)}
-        asked_words = set(facets_words(filters.periods)) - {"siecle"}
+        unbroad = tuple(p for p in filters.periods if not facets.periods((p,)))
+        asked_words = set(facets_words(unbroad)) - {"siecle"}
         if (
             (not filters.bases or base in filters.bases)
+            and (not filters.collections or set(filters.collections) & collections)
             and (not filters.communes or {place_key(c) for c in filters.communes} & communes)
             and (not filters.departements or {place_key(d) for d in filters.departements} & depts)
             and (not filters.domains or set(facets_words(filters.domains)) & domains)
@@ -58,6 +61,7 @@ def facets_words(values: tuple[str, ...]) -> list[str]:
 
 FIELDS = [
     ToolFilters(bases=(Base.JOCONDE,)),
+    ToolFilters(collections=("memoire",)),
     ToolFilters(bases=(Base.MEMOIRE, Base.ROSE_VALLAND)),
     ToolFilters(communes=("toulouse",)),
     ToolFilters(communes=("Rouen", "Toulouse")),
@@ -193,3 +197,56 @@ def test_a_word_only_in_a_record_without_a_photo_finds_its_entity() -> None:
     found = ToolSearch(engine).run(ToolQuery(SearchKind.TEXT, text="zorglub"))
     assert found.words_found
     assert [hit.entity_id for hit in found.hits] == ["OBJ2"]
+
+
+def test_the_agent_searches_a_card_whole_as_the_site_does() -> None:
+    """The print alone found the right building 21% of the time, the whole card 46%."""
+    from tests.test_archive import card  # noqa: PLC0415
+
+    engine, _ = h.engine()
+    seen: list[bytes] = []
+    real = engine.photo_cosines
+
+    def spy(photo: bytes) -> PhotoCosines:
+        seen.append(photo)
+        return real(photo)
+
+    engine.photo_cosines = spy  # type: ignore[method-assign]
+    upload = card()
+    found = ToolSearch(engine).run(ToolQuery(SearchKind.IMAGE, image=upload))
+    assert seen == [upload]
+    assert not found.mount
+
+
+def test_a_page_filter_on_memoire_keeps_records_tied_to_a_building() -> None:
+    engine, _ = h.engine()
+    catalog = engine.catalog
+    rows = [i for i, e in enumerate(catalog.entity_ids) if e.startswith("PA")]
+    tied = [i for i in rows if any(r.collection == "memoire" for r in catalog.entity_records(i))]
+    assert tied
+    mask = ToolSearch(engine).mask(ToolFilters(collections=("memoire",)))
+    assert mask[tied].all()
+
+
+def test_a_collection_the_page_offers_is_a_valid_filter() -> None:
+    assert parse_filters({"collection": ["museo"]}, None).collections == ("museo",)
+    with pytest.raises(ArgumentError, match="unknown collection"):
+        parse_filters({"collection": ["louvre"]}, None)
+
+
+def test_the_filter_note_names_the_collection_key_the_tools_read() -> None:
+    note = chat_prompts.filters_note(Filters(collections=("memoire",)))
+    assert "collection ['memoire']" in note
+
+
+def test_a_broad_period_keeps_only_records_of_that_period() -> None:
+    engine, _ = h.engine()
+    search = ToolSearch(engine)
+    catalog = engine.catalog
+    broad = {
+        e
+        for i, e in enumerate(catalog.entity_ids)
+        if any("Moyen Âge" in facets.periods(r.period) for r in catalog.entity_records(i))
+    }
+    mask = search.mask(ToolFilters(periods=("Moyen Âge",)))
+    assert {e for i, e in enumerate(catalog.entity_ids) if mask[i]} == broad

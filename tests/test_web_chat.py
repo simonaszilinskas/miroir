@@ -376,6 +376,13 @@ def test_a_start_with_words_only_offers_no_image_tools() -> None:
     assert card_ids(events) == ["PA1"]
 
 
+def test_a_position_given_with_words_only_reaches_the_model() -> None:
+    with Rig([shown("PA1")]) as rig:
+        cid = rig.start(photo=False, words="église", position={"latitude": 48.8, "longitude": 2.3})
+        rig.send(cid, "goal", EXACT)
+    assert "The visitor shared their position" in body_text(rig.model.bodies[0])
+
+
 def test_a_visitor_message_after_results_starts_a_new_search() -> None:
     script = [
         shown("PA1"),
@@ -437,7 +444,7 @@ def test_an_unknown_filter_key_is_an_error_naming_the_valid_ones() -> None:
         rig.send(cid, "goal", EXACT)
     _, first, second = tool_messages(rig.model.bodies[3])
     assert "unknown filter key(s): region" in first
-    assert "Valid keys: base, departement, commune, domain, period, near, mode" in first
+    assert "Valid keys: base, collection, departement, commune, domain, period, near, mode" in first
     assert "unknown base 'museum'" in second
     assert "merimee, palissy, joconde, memoire, rose-valland" in second
     assert rig.backend.counts["tool"] == 1  # the look only
@@ -777,7 +784,7 @@ def test_the_visitors_filters_reach_the_first_look_and_the_model() -> None:
         collections=("joconde",), departement="Val-d’Oise", period="16e siècle"
     )
     opening = body_text(rig.model.bodies[0])
-    assert "base ['joconde'] (Joconde)" in opening
+    assert "collection ['joconde'] (Joconde)" in opening
     assert "departement 'Val-d’Oise'" in opening
     assert 'mode \\"hard\\"' in opening
 

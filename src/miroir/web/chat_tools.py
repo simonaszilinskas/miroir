@@ -46,7 +46,7 @@ from miroir.images.transform import (
 from miroir.jobs.openrouter import JSON
 from miroir.outlines import Box
 from miroir.records.bases import Base
-from miroir.web.catalog import CatalogRecord
+from miroir.web.catalog import COLLECTION_LABELS, CatalogRecord
 from miroir.web.nearby import Position
 from miroir.web.toolsearch import (
     DEFAULT_TOP_K,
@@ -307,7 +307,7 @@ class ArgumentError(ValueError):
 
 # --- filters ---------------------------------------------------------------------------------
 
-FILTER_KEYS = ("base", "departement", "commune", "domain", "period", "near", "mode")
+FILTER_KEYS = ("base", "collection", "departement", "commune", "domain", "period", "near", "mode")
 _BASES = tuple(b.value for b in Base)
 
 _FILTERS_SCHEMA: dict[str, JSON] = {
@@ -319,6 +319,11 @@ _FILTERS_SCHEMA: dict[str, JSON] = {
     ),
     "properties": {
         "base": {"type": "array", "items": {"type": "string", "enum": list(_BASES)}},
+        "collection": {
+            "type": "array",
+            "items": {"type": "string", "enum": list(COLLECTION_LABELS)},
+            "description": "POP collections the record belongs to, as on the page.",
+        },
         "departement": {"type": "array", "items": {"type": "string"}},
         "commune": {"type": "array", "items": {"type": "string"}},
         "domain": {
@@ -379,12 +384,18 @@ def parse_filters(raw: object, position: Position | None) -> ToolFilters:
             msg = f"unknown base {value!r}. Valid bases: {', '.join(_BASES)}."
             raise ArgumentError(msg)
         bases.append(match)
+    collections = _strings(given.get("collection"), "collection")
+    for value in collections:
+        if value not in COLLECTION_LABELS:
+            msg = f"unknown collection {value!r}. Valid: {', '.join(COLLECTION_LABELS)}."
+            raise ArgumentError(msg)
     mode = str(given.get("mode", "boost")).strip().lower()
     if mode not in ("boost", "hard"):
         msg = f"unknown mode {mode!r}. Valid modes: boost (the default), hard."
         raise ArgumentError(msg)
     return ToolFilters(
         bases=tuple(dict.fromkeys(bases)),
+        collections=collections,
         departements=_strings(given.get("departement"), "departement"),
         communes=_strings(given.get("commune"), "commune"),
         domains=_strings(given.get("domain"), "domain"),
@@ -431,6 +442,7 @@ def describe_filters(filters: ToolFilters) -> str:
         Base.MEMOIRE: "photos Mémoire",
     }
     parts = [names[b] for b in filters.bases]
+    parts += [COLLECTION_LABELS[c] for c in filters.collections]
     parts += [*filters.communes, *filters.departements, *filters.domains, *filters.periods]
     if filters.near is not None:
         parts.append(f"à moins de {filters.near.km:g} km".replace(".", ","))
@@ -443,6 +455,7 @@ def _filters_key(filters: ToolFilters) -> str:
     return json.dumps(
         [
             sorted(b.value for b in filters.bases),
+            sorted(filters.collections),
             sorted(tokens(" ".join(filters.departements))),
             sorted(tokens(" ".join(filters.communes))),
             sorted(tokens(" ".join(filters.domains))),

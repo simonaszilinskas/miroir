@@ -118,6 +118,7 @@ GOAL = "The visitor's goal, in their own words: «{goal}»"
 NO_PHOTO = "No photo: the visitor only typed words: «{words}». Search with them."
 PHOTO = "The visitor's photo:"
 WORDS_WITH_PHOTO = "Words the visitor typed with the photo: «{words}»"
+WORDS_POSITION = 'The visitor shared their position: filters near "visitor" uses it.'
 PHOTO_POSITION = 'The photo was taken at a known position: filters near "visitor" uses it.'
 POSITION_SHARED = ' They shared their position: filters near "visitor" uses it.'
 VISITOR_WRITES = "The visitor writes: «{text}»{shared}"
@@ -212,7 +213,7 @@ def filters_note(filters: Filters) -> str:
     parts: list[str] = []
     if filters.collections:
         names = ", ".join(COLLECTION_LABELS.get(c, c) for c in filters.collections)
-        parts.append(f"base {list(filters.collections)} ({names})")
+        parts.append(f"collection {list(filters.collections)} ({names})")
     if filters.region:
         parts.append(f"région {filters.region} (no région key: name its départements)")
     for key, value in (

@@ -47,7 +47,15 @@ PERIODS: tuple[str, ...] = (
     *(f"{c}e siècle" for c in range(16, 22)),
 )
 
-_PREHISTORY_WORDS = ("paleolithique", "neolithique", "mesolithique", "age du bronze", "age du fer")
+_PREHISTORY_WORDS = (
+    "prehistoire",
+    "paleolithique",
+    "neolithique",
+    "mesolithique",
+    "age du bronze",
+    "age du fer",
+)
+_MIDDLE_AGES_WORDS = ("moyen age", "moyen-age")
 _ANTIQUITY_WORDS = ("romain", "antiquite", "antique", "grec", "egypt", "av. j", "avant j")
 _CENTURY = re.compile(r"\b(\d{1,2})\s*(?:e|er|eme|ème)\s+siecle")
 _ROMAN_CENTURY = re.compile(r"\b([ivxl]+)\s*(?:e|er|eme)\s+siecle")
@@ -88,6 +96,8 @@ def _period(text: str) -> set[str]:
         out.add(PREHISTORY)
     if any(w in text for w in _ANTIQUITY_WORDS):
         out.add(ANTIQUITY)
+    if any(w in text for w in _MIDDLE_AGES_WORDS):
+        out.add(MIDDLE_AGES)
     centuries = [int(m) for m in _CENTURY.findall(text)]
     centuries += [_roman(m) for m in _ROMAN_CENTURY.findall(text)]
     if not centuries and "siecle" not in text:

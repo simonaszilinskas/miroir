@@ -83,6 +83,8 @@ class ToolFilters:
     """Every field given must match one of its values; an empty field matches all."""
 
     bases: tuple[Base, ...] = ()
+    collections: tuple[str, ...] = ()
+    """Keys of `catalog.COLLECTION_LABELS`: entities with a record there, as the page filters."""
     departements: tuple[str, ...] = ()
     communes: tuple[str, ...] = ()
     domains: tuple[str, ...] = ()
@@ -98,8 +100,13 @@ class ToolFilters:
     @property
     def fields(self) -> bool:
         """Some field other than `near` is given."""
-        return bool(self.bases or self.departements or self.communes or self.domains) or bool(
-            self.periods
+        return bool(
+            self.bases
+            or self.collections
+            or self.departements
+            or self.communes
+            or self.domains
+            or self.periods
         )
 
 
@@ -181,6 +188,7 @@ class _Facts:
     for each value a filter may name, the entities (catalog rows) that have it."""
 
     bases: NDArray[np.int8]
+    collections: Mapping[str, Rows]
     communes: Mapping[str, Rows]
     departements: Mapping[str, Rows]
     domain_words: Mapping[str, Rows]
@@ -328,7 +336,7 @@ class ToolSearch:
             if key in self._photos:
                 self._photos.move_to_end(key)
                 return self._photos[key]
-        photo, mount = _print_alone(image)
+        photo, mount = _print_alone(image) if self.engine.archive.crop else (image, False)
         if vectors is None:
             found = (self.engine.photo_cosines(photo), mount)
         else:
@@ -435,6 +443,7 @@ class ToolSearch:
         if filters.bases:
             keep &= np.isin(facts.bases, [_BASES.index(b) for b in filters.bases])
         for index, wanted in (
+            (facts.collections, set(filters.collections)),
             (facts.departements, {place_key(d) for d in filters.departements}),
             (facts.communes, {place_key(c) for c in filters.communes}),
             (facts.domain_words, set(tokens(" ".join(filters.domains)))),
@@ -443,7 +452,8 @@ class ToolSearch:
                 keep &= _any(index, wanted, n)
         if filters.periods:
             broad = facets.periods(filters.periods)
-            words = set(tokens(" ".join(filters.periods))) - _PERIOD_NOISE
+            unbroad = [p for p in filters.periods if not facets.periods((p,))]
+            words = set(tokens(" ".join(unbroad))) - _PERIOD_NOISE
             keep &= _any(facts.periods, broad, n) | _any(facts.period_words, words, n)
         return keep
 
@@ -452,6 +462,7 @@ class ToolSearch:
             return self._facts
         catalog = self.engine.catalog
         bases = np.full(catalog.entity_count, -1, dtype=np.int8)
+        collections: dict[str, list[int]] = {}
         communes: dict[str, list[int]] = {}
         depts: dict[str, list[int]] = {}
         domains: dict[str, list[int]] = {}
@@ -468,6 +479,7 @@ class ToolSearch:
         for record, row in zip(catalog.records, map(int, catalog.record_entity), strict=True):
             if bases[row] < 0:
                 bases[row] = _BASES.index(base_of(Collection(record.collection), record.entity_id))
+            add(collections, (record.collection,), row)
             for place, index in ((record.commune, communes), (record.departement, depts)):
                 if place:
                     key = place_key(place)
@@ -478,6 +490,7 @@ class ToolSearch:
             add(periods, facets.periods(record.period), row)
         self._facts = _Facts(
             bases=bases,
+            collections=_rows(collections),
             communes=_rows(communes),
             departements=_rows(depts),
             domain_words=_rows(domains),
@@ -575,7 +588,7 @@ def _any(index: Mapping[str, Rows], keys: Iterable[str], n: int) -> Bools:
 
 
 def _print_alone(data: bytes) -> tuple[bytes, bool]:
-    """The print alone when the photo shows an archive print on its card (as the site does)."""
+    """The print alone when the photo shows an archive print on its card."""
     try:
         picture = find_picture(data)
     except OSError as err:

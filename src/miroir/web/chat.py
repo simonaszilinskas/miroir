@@ -633,6 +633,8 @@ class ChatService:
             parts.append(text_part(chat_prompts.filters_note(c.filters)))
         if c.photo_bytes is None:
             parts.append(text_part(chat_prompts.NO_PHOTO.format(words=c.words)))
+            if c.position_given is not None:
+                parts.append(text_part(chat_prompts.WORDS_POSITION))
             return user_message(*parts)
         if c.photo_image is None:
             c.photo_image = await _for_model(c.photo_bytes)
