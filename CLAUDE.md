@@ -16,7 +16,8 @@ before changing behaviour. Setup and commands: [docs/developpement.md](docs/deve
 - `src/miroir/images/`: image helpers. No local image store: remote jobs read images from their URLs.
 - `src/miroir/jobs/`: paid model work: OpenRouter calls, the GPU runner (`gpu_run.py`) and
   model options (`remote_spec.py`), Scaleway machines and buckets (`scaleway.py`, `scw_run.py`,
-  `objects.py`), the demo machine (`demo.py`), spend and privacy checks.
+  `objects.py`), the demo machine (`demo.py`), the wake page (`wake.py`, and `wake_server.py`,
+  standard library only, which runs on its own machine), spend and privacy checks.
 - `src/miroir/commons/`, `src/miroir/geo/`, `src/miroir/index/`: Wikimedia Commons photos,
   positions, and the type guess.
 - `src/miroir/eval/`: test sets, the vector contract (`vectors.py`), scoring. Results go to
