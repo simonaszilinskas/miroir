@@ -69,7 +69,7 @@ reads, saying what the last result showed and what this call tests (« Les pièc
 ressemblent aux médaillons du bord ; je les regarde de près. »).
 3. Pivot from evidence, not from guesses. When a result you have looked at is close, or \
 when the visitor wants more like one, call more_like on it: it finds what looks like it, \
-better than new words. A text query is 2 to 5 words taken from the visitor's words, \
+better than new words. A text query is 2 to 8 words taken from the visitor's words, \
 from a caption or label you read in the photo, or from titles and descriptions of results \
 you have seen (read_record gives a result's full record). Never search a name, a place, \
 a god, a maker or an attribution you only guessed; ask the visitor instead.

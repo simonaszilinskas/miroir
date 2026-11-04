@@ -165,17 +165,26 @@ def test_more_like_in_the_chat_uses_the_image_the_model_looked_at() -> None:
 
 
 def test_a_long_text_query_is_refused() -> None:
-    long = "plat or gallo-romain médaillons Bacchus Apollon Diane divini"
+    long = "plat or gallo-romain médaillons Bacchus Apollon Diane Mercure divini"
     script = [searching("text_search", {"query": long}), shown("PA1", found="none")]
     with Rig(script) as rig:
         cid = rig.start(photo=False, words="plat en or")
         rig.send(cid, "goal", EXACT)
-    assert "a text query holds 2 to 5 words" in last_tools(rig)[0]
+    assert "a text query holds 2 to 8 words" in last_tools(rig)[0]
     assert rig.backend.queries == []
 
 
+def test_a_six_word_text_query_is_run() -> None:
+    query = "tapisserie Gobelins armes famille d'une paire"
+    script = [searching("text_search", {"query": query}), shown("PA1", found="none")]
+    with Rig(script) as rig:
+        cid = rig.start(photo=False, words="tapisserie")
+        rig.send(cid, "goal", EXACT)
+    assert [q.text for q in rig.backend.queries] == [query]
+
+
 def test_the_brief_asks_for_words_from_evidence_never_guesses() -> None:
-    assert "2 to 5 words taken from the visitor's words" in BRIEF
+    assert "2 to 8 words taken from the visitor's words" in BRIEF
     assert "Never search a name, a place, a god, a maker or an attribution you only" in BRIEF
     assert ToolName.MORE_LIKE.value in BRIEF
 

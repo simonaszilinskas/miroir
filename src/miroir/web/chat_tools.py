@@ -102,7 +102,7 @@ TRANSFORM_KEYS = ("outline", "box", "cell", "pad", "grayscale", "stretch", "rota
 #: Characters of a title in a result line.
 TITLE_CHARS = 90
 #: Most words in a text query (the hosted test's drifting queries ran to 10 and more).
-MAX_QUERY_WORDS = 5
+MAX_QUERY_WORDS = 8
 #: Characters kept of a `why`, of a summary.
 WHY_CHARS = 200
 SUMMARY_CHARS = 700
