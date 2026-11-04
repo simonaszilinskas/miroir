@@ -67,8 +67,8 @@ Crops kept whole would weigh 163 GB in int8. On the slice, shortened crops (PCA 
 
 - **Built.** 19,376,523 crops (3×3 windows of 40%) of the 2,152,947 stored files (7 unreadable), on one L40S and six L4 side by side, 3 h 50 min, €23.39. Bundle `pop-all-crops` in `miroir-index`: `pop-all` (27.4 GB) plus the crops (2.6 GB for the GPU, 164 GB of whole vectors for disk).
 - **Measured** over all of POP, tune halves, with the site's code, crops off → on (hit@1 / hit@10): PARTS 42.8 / 58.3 → **53.9 / 71.1**; T3 54.5 / 82.8 → 57.6 / 85.9; T2 53.7 / 64.9 → 55.4 / 64.3; T2b 78.0 / 88.0 → 78.4 / 88.3; T5 26.9 / 41.8 → 28.1 / 42.8; T1 unchanged; VET the altarpiece first for 2 of 3 photos, as before. Full figures: [results.md](results.md), "Crops of all of POP".
-- **Cost of a search.** About 0.4 s more on the GPU machine (5,000 crops read from disk and scored); 0.65 s end to end expected against 0.25 s today.
-- **Serving.** The demo machine needs a 200 GB Block Storage volume for the whole crop vectors (about €19 a month). Not deployed: Simon runs it when he chooses, demo machine on (`uv run miroir demo up` first):
+- **Cost of a search.** Expected 0.65 s end to end against 0.25 s today, with the short crops on the GPU. Deployed 2026-11-04 on an L4, they did not fit (every photo search ran out of memory), so the CPU picks them: 2.4–3 s a photo search, 2.3 s at the median with 12 at once.
+- **Serving.** The demo machine needs a 200 GB Block Storage volume for the whole crop vectors (about €19 a month). To install it, demo machine on (`uv run miroir demo up` first):
 
   ```sh
   cd /Users/simonaszilinskas/miroir && uv run miroir demo crops
