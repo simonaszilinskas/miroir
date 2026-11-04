@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import time
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -32,6 +33,7 @@ from miroir.web.ops import (
 from tests import web_helpers as h
 
 if TYPE_CHECKING:
+    from fastapi import FastAPI
     from types_boto3_s3 import S3Client
 
 PASSWORD = "test-mot-de-passe"
@@ -403,6 +405,55 @@ def test_a_retry_waits_for_the_search_already_running(
         other = {"image": base64.b64encode(h.photo(90)).decode()}
         assert slow.post("/api/search", json=other).status_code == 503
         assert _SlowBackend.calls == 2
+
+
+def _slow_app(tmp_path: Path, backend: LocalBackend) -> FastAPI:
+    return create_app(
+        catalog=backend.engine.catalog,
+        backend=backend,
+        password=PASSWORD,
+        session_key=b"k" * 32,
+        secure_cookies=False,
+        ui_dir=built_page(tmp_path / "ui"),
+    )
+
+
+def test_a_retry_collects_a_search_that_ended_while_the_page_waited(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(app_module, "SEARCH_WAIT_S", 0.5)
+    monkeypatch.setattr(_SlowBackend, "calls", 0)
+    engine, _ = h.engine(building=False)
+    body = {"image": base64.b64encode(h.photo(130)).decode()}
+    with TestClient(_slow_app(tmp_path, _SlowBackend(engine))) as slow:
+        login(slow)
+        assert slow.post("/api/search", json=body).status_code == 503
+        time.sleep(SLOW_S)  # the search ends between the 503 and the page's next try
+        assert slow.post("/api/search", json=body).status_code == 200
+        assert _SlowBackend.calls == 1
+
+
+class _FailsOnce(LocalBackend):
+    calls = 0
+
+    async def search(self, request: SearchRequest) -> SearchResponse:
+        type(self).calls += 1
+        if type(self).calls == 1:
+            msg = "the GPU fell over"
+            raise RuntimeError(msg)
+        return await super().search(request)
+
+
+def test_a_search_that_failed_is_not_kept_for_the_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_FailsOnce, "calls", 0)
+    engine, _ = h.engine(building=False)
+    body = {"image": base64.b64encode(h.photo(130)).decode()}
+    with TestClient(_slow_app(tmp_path, _FailsOnce(engine))) as client:
+        login(client)
+        assert client.post("/api/search", json=body).status_code == 500
+        assert client.post("/api/search", json=body).status_code == 200
 
 
 class _Conversation:

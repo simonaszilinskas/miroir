@@ -80,6 +80,9 @@ TOO_LARGE = "Photo trop lourde."
 SERVER_ERROR = "La recherche a échoué de notre côté. Réessayez dans un instant."
 #: Longest wait on the search backend before the page is told to retry (`_wait_for`).
 SEARCH_WAIT_S = 100.0
+#: How long a finished answer waits for the retry of a request that gave up (the page tries
+#: again two seconds after a 503; the rest is room for a slow connection).
+ANSWER_KEPT_S = 30.0
 #: Side of the small images under the large one on a record page.
 THUMB_SIDE = 200
 #: Example photos are served at most this size (the page shrinks them again to search).
@@ -254,7 +257,7 @@ class Site:
     fetch: Callable[[str], Awaitable[bytes]]
     example_cache: dict[str, bytes]
     running: dict[str, asyncio.Future[object]]
-    """Backend calls still running, by `_call_key`: a retry joins its call."""
+    """Backend calls running or just answered, by `_call_key`: a retry joins its call."""
     chat: ChatService | None
     """The conversation page (step H5); None when no model is set up."""
     on_visit: Callable[[], None]
@@ -536,9 +539,18 @@ async def detect(body: DetectBody, session_id: SessionId, site: SiteDep) -> Outl
     return found
 
 
-def _forget(site: Site, key: str, done: object) -> None:
-    if site.running.get(key) is done:
-        del site.running[key]
+def _forget(site: Site, key: str, done: asyncio.Future[object]) -> None:
+    """A call that failed goes at once, so the next try starts afresh. An answer stays
+    `ANSWER_KEPT_S`: its request may have given up, and the page's retry comes to collect it."""
+
+    def drop() -> None:
+        if site.running.get(key) is done:
+            del site.running[key]
+
+    if done.cancelled() or done.exception() is not None:
+        drop()
+    else:
+        done.get_loop().call_later(ANSWER_KEPT_S, drop)
 
 
 def _call_key(what: str, session_id: str, photo: bytes | None, rest: object = None) -> str:
@@ -554,14 +566,16 @@ async def _wait_for[T](site: Site, key: str, start: Callable[[], Awaitable[T]], 
     The GPU runs one call at a time, so a search may wait behind others (or, on a machine just
     powered on, behind the models loading). Rather than hold the request open that long, a
     call gives up after `SEARCH_WAIT_S` with 503 and the page retries. The call itself goes on
-    (shielded), and the retry, under the same `key`, waits for that call instead of queueing
-    a second one.
+    (shielded), and the retry, under the same `key`, waits for that call, or collects its
+    answer, instead of queueing a second one.
     """
     call = cast("asyncio.Future[T] | None", site.running.get(key))
     if call is None:
         call = asyncio.ensure_future(start())
         site.running[key] = cast("asyncio.Future[object]", call)
-        call.add_done_callback(lambda done: _forget(site, key, done))
+        call.add_done_callback(
+            lambda done: _forget(site, key, cast("asyncio.Future[object]", done))
+        )
     try:
         return await asyncio.wait_for(asyncio.shield(call), SEARCH_WAIT_S)
     except TimeoutError as err:
