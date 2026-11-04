@@ -793,7 +793,7 @@ def test_the_visitors_filters_reach_the_first_look_and_the_model() -> None:
         collections=("joconde",), departement="Val-d’Oise", period="16e siècle"
     )
     opening = body_text(rig.model.bodies[0])
-    assert "collection ['joconde'] (Joconde)" in opening
+    assert "collection ['joconde'] (Joconde; not the base key)" in opening
     assert "departement 'Val-d’Oise'" in opening
     assert 'mode \\"hard\\"' in opening
 
