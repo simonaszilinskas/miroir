@@ -88,7 +88,8 @@ let keys = 0;
 
 function stop(state: AgentState, now: number): AgentState {
   const busy = state.turnStart === null ? 0 : now - state.turnStart;
-  return { ...state, working: false, status: "", busyMs: state.busyMs + busy, turnStart: null };
+  const items = state.items.map((i) => (i.kind === "step" && i.running ? { ...i, running: false, error: true } : i));
+  return { ...state, items, working: false, status: "", busyMs: state.busyMs + busy, turnStart: null };
 }
 
 function reduce(state: AgentState, action: Action): AgentState {
