@@ -4,7 +4,9 @@ This is the only code that reads a sealed half (`_sealed`, the one `allow_sealed
 only once every parameter is frozen. `miroir eval r4 freeze` writes `eval/r4.json`, to commit
 before anything else: per website bundle, a SHA-256 of each file that sets its ranking
 (routing weights and cut-offs, type guess, card levels, sure margin, catalog, image ids,
-manifest), and the vector runs the sealed Commons query photos will have. Then:
+manifest, the vectors, the PCA projection, the int8 store and every crop file), and the vector
+runs the sealed Commons query photos will have. Hashing a bundle reads all of it, 190 GB with
+crops, in freeze and again in run. Then:
 
 1. `miroir eval r4 embed --option <A7> / --option <A3>` embeds the sealed T2, T2b and T8c
    photos on a Scaleway GPU (paid, probe first, as any query run); POP queries are gallery
@@ -34,8 +36,10 @@ from miroir.eval.run import combined_info
 from miroir.eval.scoring import QueryScore, ScoreResult
 from miroir.eval.sets import Query, load_queries
 from miroir.eval.vectors import VectorSet, read_vectors
+from miroir.web import crops
 from miroir.web.bundle import MANIFEST_FILE
 from miroir.web.catalog import CATALOG_FILE
+from miroir.web.engine import A3_FILE, A3_PROJECTION_FILE, A7_FILE
 from miroir.web.levels import LEVELS_FILE, Level, Levels, read_levels
 from miroir.web.measure import (
     COMMONS_SETS,
@@ -48,6 +52,7 @@ from miroir.web.measure import (
     site_search,
 )
 from miroir.web.routing import GUESS_FILE, ROUTING_FILE
+from miroir.web.store import EXACT_FILE, EXACT_SCALE_FILE
 from miroir.web.sure import SURE_FILE
 
 logger = logging.getLogger(__name__)
@@ -67,6 +72,18 @@ FROZEN_FILES = (
     CATALOG_FILE,
     IDS_FILE,
     MANIFEST_FILE,
+    A7_FILE,
+    A3_FILE,
+    A3_PROJECTION_FILE,
+    EXACT_FILE,
+    EXACT_SCALE_FILE,
+    crops.COORDS_FILE,
+    crops.SCALE_FILE,
+    crops.ROW_FILE,
+    crops.PROJECTION_FILE,
+    crops.WHOLE_INDEX_FILE,
+    crops.WHOLE_SCALE_FILE,
+    crops.RULE_FILE,
 )
 #: Cards kept per search: the card levels read the gap over them (`miroir.eval.levels.TOP`).
 TOP = 30
@@ -80,7 +97,8 @@ class FrozenStack:
 
     index: str
     files: dict[str, str]
-    """File name to SHA-256, for the `FROZEN_FILES` the bundle holds."""
+    """File name to SHA-256, for the `FROZEN_FILES` the bundle holds; `crops.WHOLE_DIR` stands
+    for its thousands of pieces, hashed together."""
     a7_query_run: str
     a3_query_run: str
     """Vector runs of the sealed Commons query photos (`miroir eval r4 embed`)."""
@@ -100,17 +118,24 @@ _CONFIG = TypeAdapter(R4Config)
 
 
 def fingerprint(folder: Path) -> dict[str, str]:
-    """SHA-256 of each `FROZEN_FILES` file the bundle folder holds."""
+    """SHA-256 of each `FROZEN_FILES` file the bundle folder holds, and one of its whole crops."""
     out: dict[str, str] = {}
     for name in FROZEN_FILES:
         path = folder / name
         if path.exists():
-            digest = hashlib.sha256()
-            with path.open("rb") as data:
-                for block in iter(lambda: data.read(1 << 20), b""):
-                    digest.update(block)
-            out[name] = digest.hexdigest()
+            logger.info("hashing %s", path)
+            out[name] = _sha256(path)
+    pieces = sorted((folder / crops.WHOLE_DIR).glob("*.npy"))
+    if pieces:
+        logger.info("hashing %d whole crop pieces", len(pieces))
+        each = "".join(f"{piece.name} {_sha256(piece)}\n" for piece in pieces)
+        out[crops.WHOLE_DIR] = hashlib.sha256(each.encode()).hexdigest()
     return out
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as data:
+        return hashlib.file_digest(data, "sha256").hexdigest()
 
 
 def query_run(option: str) -> str:
@@ -138,7 +163,8 @@ def freeze(
     for index in indexes:
         folder = settings.web_index_dir(index)
         files = fingerprint(folder)
-        missing = [f for f in (ROUTING_FILE, GUESS_FILE, IDS_FILE, MANIFEST_FILE) if f not in files]
+        needed = (ROUTING_FILE, GUESS_FILE, IDS_FILE, MANIFEST_FILE, A7_FILE, A3_FILE)
+        missing = [f for f in needed if f not in files]
         if missing:
             msg = f"{folder} is not a built bundle (no {', '.join(missing)})"
             raise FileNotFoundError(msg)
