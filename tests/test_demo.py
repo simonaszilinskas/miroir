@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import json
 import os
+import random
+from dataclasses import asdict, replace
+from datetime import datetime
 from pathlib import Path
 from typing import cast
 
@@ -22,11 +25,14 @@ from miroir.jobs.demo import (
     Demo,
     DemoMachine,
     DemoState,
+    WakeLink,
+    WakeUnreachableError,
     WatchRule,
     caddyfile,
     container_commands,
     create_demo,
     find_demo,
+    find_wake,
     has_gpu,
     hostname,
     minutes_since_visit,
@@ -36,7 +42,9 @@ from miroir.jobs.demo import (
     rest_eur_per_hour,
     should_power_off,
     site_env,
+    wake_eur_per_hour,
     watch_idle,
+    write_state,
 )
 from miroir.jobs.scaleway import (
     JSON,
@@ -48,6 +56,7 @@ from miroir.jobs.scaleway import (
     leftovers,
 )
 from miroir.jobs.scw_run import Shell
+from miroir.jobs.wake_server import Budget, Seen, Session, Target, Waker
 from miroir.web.app import create_app
 from miroir.web.fake import LocalBackend
 from miroir.web.visits import VisitMark, last_visit
@@ -516,3 +525,407 @@ def test_the_last_visit_is_none_until_someone_comes() -> None:
     seen = minutes_since_visit(cast("Shell", LogShell("0")))
     assert seen is not None
     assert seen > 0
+
+
+# --- sessions the wake page started ------------------------------------------------------------
+
+
+class FakeWake:
+    """The wake machine's journal and last budget."""
+
+    def __init__(self, sessions: list[Session] | None = None) -> None:
+        self.journal = sessions or []
+        self.budgets: list[Budget] = []
+        self.reachable = True
+
+    def sessions(self) -> list[Session]:
+        if not self.reachable:
+            raise WakeUnreachableError("no answer")
+        return list(self.journal)
+
+    def send_budget(self, budget: Budget) -> None:
+        if not self.reachable:
+            raise WakeUnreachableError("no answer")
+        self.budgets.append(budget)
+
+
+def with_wake(settings: Settings, fake: FakeApi, clock: Clock, wake: WakeLink) -> Demo:
+    """A demo machine, off and settled, and a wake machine that has just been made."""
+    demo, machine = made(settings, fake, clock)
+    demo.power_off(machine)
+    fake.by_id["w1"] = {
+        "id": "w1",
+        "name": "miroir-wake",
+        "state": "running",
+        "tags": ["miroir", "miroir-wake"],
+        "commercial_type": "STARDUST1-S",
+        "public_ips": [{"id": "ip2", "address": "151.115.1.2", "family": "inet"}],
+    }
+    state = read_state(demo.state_path)
+    write_state(demo.state_path, replace(state, wake_type="STARDUST1-S", wake_paid_until=clock.now))
+    return replace(demo, wake_link=lambda *_: wake)
+
+
+def seen(fake: FakeApi) -> DemoMachine:
+    found = find_demo(_api(fake))
+    assert found is not None
+    return found
+
+
+def stop_at(fake: FakeApi, when: float) -> None:
+    fake.by_id["s1"]["state"] = "stopped"
+    fake.by_id["s1"]["modification_date"] = _iso(when)
+
+
+def wake_lines(settings: Settings) -> list[dict[str, object]]:
+    return [line for line in ledger(settings) if "wake-" in str(line["name"])]
+
+
+def demo_minutes(settings: Settings) -> list[object]:
+    return [line["minutes"] for line in ledger(settings) if line["purpose"] == "demo"]
+
+
+def test_a_finished_wake_session_is_billed_once(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    start = clock.now + HOUR
+    wake.journal = [Session(start, "L4-1-24G", end=start + 90 * 60)]
+    clock.now += 5 * HOUR
+    demo.settle(seen(fake))
+    lines = wake_lines(settings)
+    assert len(lines) == 1
+    assert lines[0]["minutes"] == 90
+    assert lines[0]["cost_eur"] == pytest.approx(1.5 * 0.79, abs=1e-3)
+    assert lines[0]["type"] == "L4-1-24G"
+    clock.now += HOUR
+    demo.settle(seen(fake))
+    assert len(wake_lines(settings)) == 1
+    assert read_state(demo.state_path).session_start is None
+
+
+def test_a_running_wake_session_is_not_taken_for_one_from_the_console(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    before = len(demo_minutes(settings))
+    start = clock.now + 60
+    wake.journal = [Session(start, "L4-1-24G")]
+    fake.by_id["s1"]["state"] = "running"
+    clock.now += 20 * 60
+    state = demo.settle(seen(fake))
+    assert state.session_start is None
+    assert state.wake_open == start
+    assert demo.session_cost(state) == pytest.approx(19 * 0.79 / 60, abs=1e-3)
+    assert wake_lines(settings) == []
+    # The Mac sees it stop before the wake page writes its end.
+    stop_at(fake, clock.now + 40 * 60)
+    clock.now += 41 * 60
+    state = demo.settle(seen(fake))
+    assert state.wake_open is None
+    assert [line["minutes"] for line in wake_lines(settings)] == [59]
+    assert len(demo_minutes(settings)) == before + 1
+
+
+def test_a_wake_of_a_moment_ago_is_left_alone_while_scaleway_says_stopped(
+    settings: Settings,
+) -> None:
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    wake.journal = [Session(clock.now - 5, "L4-1-24G")]
+    state = demo.settle(seen(fake))
+    assert wake_lines(settings) == []
+    assert state.wake_open is not None
+
+
+def test_several_wake_sessions_while_the_mac_is_away(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    base = clock.now
+    wake.journal = [
+        Session(base + HOUR, "L4-1-24G", end=base + 2 * HOUR),
+        Session(base + 3 * HOUR, "L4-1-24G", cancelled=True),
+        Session(base + 4 * HOUR, "L4-1-24G", end=base + 4.5 * HOUR),
+    ]
+    clock.now += 24 * HOUR
+    demo.settle(seen(fake))
+    assert [line["minutes"] for line in wake_lines(settings)] == [60, 30]
+
+
+def test_a_mac_session_ends_at_the_stop_before_the_next_wake(settings: Settings) -> None:
+    # `demo up`, the watcher stops it, a visitor wakes it: the Mac looks only afterwards. Without
+    # the wake's note, the Mac session would run up to the visitor's stop and bill it twice.
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    started = clock.now
+    demo.power_on(seen(fake))
+    before = len(demo_minutes(settings))
+    stopped = started + 70 * 60
+    woken = started + 5 * HOUR
+    wake.journal = [Session(woken, "L4-1-24G", before_stop=stopped)]
+    fake.by_id["s1"]["state"] = "running"
+    clock.now = woken + HOUR
+    state = demo.settle(seen(fake))
+    assert state.session_start is None
+    assert state.wake_open == woken
+    assert demo_minutes(settings)[before:] == [70]
+    stop_at(fake, woken + 2 * HOUR)
+    clock.now = woken + 3 * HOUR
+    demo.settle(seen(fake))
+    assert demo_minutes(settings)[before:] == [70, 120]
+
+
+def test_with_no_journal_no_session_moves_and_none_is_lost(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    before = len(demo_minutes(settings))
+    start = clock.now + 60
+    wake.journal = [Session(start, "L4-1-24G")]
+    wake.reachable = False
+    fake.by_id["s1"]["state"] = "running"
+    clock.now += HOUR
+    state = demo.settle(seen(fake))
+    assert state.session_start is None  # not taken for a console session
+    assert len(demo_minutes(settings)) == before
+    stop_at(fake, start + HOUR)
+    clock.now += 2 * HOUR
+    wake.reachable = True
+    demo.settle(seen(fake))
+    assert demo_minutes(settings)[before:] == [60]
+
+
+def test_storage_is_still_billed_when_the_journal_cannot_be_read(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    wake.reachable = False
+    clock.now += HOUR
+    assert demo.settle(seen(fake)).rest_paid_until == clock.now
+
+
+def test_up_is_refused_when_the_journal_cannot_be_read(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    wake.reachable = False
+    with pytest.raises(RuntimeError, match="the cap cannot be checked"):
+        demo.power_on(seen(fake))
+    assert fake.by_id["s1"]["state"] == "stopped"
+
+
+def test_up_counts_the_wake_sessions_before_it_checks_the_cap(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    spent = MachineLedger(settings.scaleway_dir / "spend.jsonl").total_eur()
+    room = settings.scw_budget_eur - spent - 8 * DEMO_OFFER.eur_per_hour
+    hours = (room + 1) / DEMO_OFFER.eur_per_hour
+    wake.journal = [Session(clock.now, "L4-1-24G", end=clock.now + hours * HOUR)]
+    clock.now += hours * HOUR + 60
+    with pytest.raises(RuntimeError, match="Scaleway cap"):
+        demo.power_on(seen(fake), allow_cpu=False, only="L4-1-24G")
+
+
+def test_what_the_wake_page_counts_does_not_change_when_the_mac_bills(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    demo.settle(seen(fake))
+    first = wake.budgets[-1]
+    start = clock.now + HOUR
+    wake.journal = [Session(start, "L4-1-24G", end=start + HOUR)]
+    clock.now = start + 2 * HOUR
+    owed_before = first.owed(wake.journal, clock.now)
+    demo.settle(seen(fake))
+    second = wake.budgets[-1]
+    assert second.billed_through == start
+    assert second.spent_eur == pytest.approx(owed_before, abs=0.01)
+    assert second.owed(wake.journal, clock.now) == pytest.approx(owed_before, abs=0.01)
+    assert second.owed(wake.journal, clock.now) == pytest.approx(demo.ledger.total_eur(), abs=1e-6)
+
+
+def test_the_budget_stops_at_the_first_session_not_billed(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    base = clock.now
+    wake.journal = [
+        Session(base + 60, "L4-1-24G", end=base + 120),
+        Session(base + 3 * HOUR, "L4-1-24G"),
+    ]
+    fake.by_id["s1"]["state"] = "running"
+    clock.now += 4 * HOUR
+    demo.settle(seen(fake))
+    assert wake.budgets[-1].billed_through == base + 60
+
+
+def test_a_session_running_from_the_mac_counts_at_its_longest(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    demo.power_on(seen(fake))
+    total = demo.ledger.total_eur()
+    assert wake.budgets[-1].spent_eur == pytest.approx(total + 8 * DEMO_OFFER.eur_per_hour)
+
+
+def test_the_wake_page_keeps_its_last_budget_when_it_cannot_be_told(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+
+    def refuses(budget: Budget) -> None:
+        raise WakeUnreachableError(f"no answer to {budget.spent_eur}")
+
+    wake.send_budget = refuses
+    demo.settle(seen(fake))  # no error
+    assert demo.power_off(seen(fake)).state == "stopped"
+
+
+def test_the_wake_machine_goes_to_the_ledger_like_the_storage(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    demo = with_wake(settings, fake, clock, FakeWake())
+    clock.now += 10 * HOUR
+    demo.settle(seen(fake))
+    line = next(line for line in ledger(settings) if line["purpose"] == "wake machine")
+    assert line["name"] == "miroir-wake"
+    assert line["zone"] == "pl-waw-2"
+    assert line["cost_eur"] == pytest.approx(10 * wake_eur_per_hour("STARDUST1-S"), abs=1e-3)
+    clock.now += HOUR
+    demo.settle(seen(fake))
+    lines = [line for line in ledger(settings) if line["purpose"] == "wake machine"]
+    assert [line["minutes"] for line in lines] == [600, 60]
+
+
+def test_a_wake_machine_deleted_in_the_console_stops_being_billed(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    demo = with_wake(settings, fake, clock, FakeWake())
+    del fake.by_id["w1"]
+    clock.now += HOUR
+    assert demo.settle(seen(fake)).wake_type is None
+    clock.now += HOUR
+    demo.settle(seen(fake))
+    assert len([line for line in ledger(settings) if line["purpose"] == "wake machine"]) == 1
+
+
+def test_the_month_at_rest_counts_the_wake_machine(settings: Settings) -> None:
+    demo = Demo(settings, _api(FakeApi()), Clock())
+    state = DemoState(extra_gb=200, wake_type="STARDUST1-S")
+    assert demo.month_at_rest(state) == pytest.approx(36.57, abs=0.01)
+    assert wake_eur_per_hour("DEV1-S") > wake_eur_per_hour("STARDUST1-S")
+
+
+def test_the_wake_machine_is_never_taken_for_the_demo_machine(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    with_wake(settings, fake, clock, FakeWake())
+    del fake.by_id["s1"]
+    assert find_demo(_api(fake)) is None
+    wake = find_wake(_api(fake))
+    assert wake is not None
+    assert wake.server_id == "w1"
+
+
+def test_cleanup_lists_the_wake_machine_but_never_deletes_it(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    with_wake(settings, fake, clock, FakeWake())
+    found = leftovers(_api(fake), ("pl-waw-2",))
+    assert sorted(f.kind for f in found) == ["demo", "wake"]
+    delete_leftovers(_api(fake), found)
+    assert "w1" in fake.by_id
+    assert ("w1", "terminate") not in fake.actions
+
+
+class SharedMachine:
+    """The wake page's view of the demo machine in `FakeApi`."""
+
+    def __init__(self, fake: FakeApi, clock: Clock) -> None:
+        self.fake = fake
+        self.clock = clock
+
+    def look(self) -> Seen:
+        server = self.fake.by_id["s1"]
+        changed = datetime.fromisoformat(str(server["modification_date"])).timestamp()
+        return Seen(str(server["state"]), changed, str(server["commercial_type"]))
+
+    def power_on(self) -> None:
+        self.fake.by_id["s1"]["state"] = "running"
+        self.fake.by_id["s1"]["modification_date"] = _iso(self.clock.now)
+
+
+class Journalled:
+    """The Mac reading the page's real journal and writing its real budget file."""
+
+    def __init__(self, waker: Waker, budget_path: Path) -> None:
+        self.waker = waker
+        self.budget_path = budget_path
+
+    def sessions(self) -> list[Session]:
+        return self.waker.journal.sessions()
+
+    def send_budget(self, budget: Budget) -> None:
+        self.budget_path.write_text(json.dumps(asdict(budget)))
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_every_session_is_billed_once_whoever_started_it_and_whenever_the_mac_looks(
+    settings: Settings, tmp_path: Path, seed: int
+) -> None:
+    """Sessions from the Mac and the page, in any order, with the Mac and the page's loop
+    looking at any time: the ledger holds each real session exactly once, for its real time."""
+    settings = settings.model_copy(update={"scw_budget_eur": 10_000.0})
+    draw = random.Random(seed)
+    fake, clock = FakeApi(), Clock()
+    folder = tmp_path / "wake"
+    folder.mkdir()
+    shared = SharedMachine(fake, clock)
+    waker = Waker(
+        folder, shared, Target("s1", "fr-par-2", "https://x", "L4-1-24G"), clock=clock,
+        probe=lambda _: False,
+    )  # fmt: skip
+    link = Journalled(waker, folder / "budget.json")
+    demo = with_wake(settings, fake, clock, link)
+    budget = dataclass_budget(settings)
+    link.send_budget(budget)
+    before = len(demo_minutes(settings))
+    real: list[float] = []  # the minutes of each session that really ran
+    since: float | None = None
+    for _ in range(40):
+        clock.now += draw.choice((3, 10, 45, 90, 300)) * 60
+        step = draw.choice(("wake", "up", "stop", "look", "mac"))
+        running = fake.by_id["s1"]["state"] == "running"
+        if step == "wake" and not running:
+            waker.wake()
+            since = clock.now
+        elif step == "up" and not running:
+            demo.power_on(seen(fake), allow_cpu=False, only="L4-1-24G")
+            fake.by_id["s1"]["modification_date"] = _iso(clock.now)
+            since = clock.now
+        elif step == "stop" and running:
+            assert since is not None
+            stop_at(fake, clock.now)
+            real.append((clock.now - since) / 60)
+            since = None
+        elif step == "look":
+            waker.look()
+        elif step == "mac":
+            demo.settle(seen(fake))
+    clock.now += HOUR
+    if since is not None:
+        stop_at(fake, clock.now)
+        real.append((clock.now - since) / 60)
+    clock.now += HOUR
+    waker.look()
+    demo.settle(seen(fake))
+    assert sorted(cast("list[int]", demo_minutes(settings)[before:])) == sorted(
+        round(minutes) for minutes in real
+    )
+    state = read_state(demo.state_path)
+    assert state.session_start is None
+    assert state.wake_open is None
+
+
+def dataclass_budget(settings: Settings) -> Budget:
+    return Budget(0.0, settings.scw_budget_eur, 0.0, 0.0, 0.0, 8.0, 0.79)

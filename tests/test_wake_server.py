@@ -9,6 +9,7 @@ import logging
 import socket
 import sys
 import threading
+import time
 from email.message import Message
 from io import BytesIO
 from pathlib import Path
@@ -298,7 +299,15 @@ def test_a_second_click_before_scaleway_moves_does_not_power_on_twice(rig: Rig) 
     assert rig.machine.calls == 1
 
 
-def test_two_visitors_at_once_power_on_once(rig: Rig) -> None:
+def test_two_visitors_at_once_power_on_once(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    look = rig.machine.look
+
+    def slow_look() -> Seen:
+        seen = look()
+        time.sleep(0.01)  # both would see "stopped" without the lock
+        return seen
+
+    monkeypatch.setattr(rig.machine, "look", slow_look)
     threads = [
         threading.Thread(target=rig.login, kwargs={"address": f"10.0.0.{n}"}) for n in range(8)
     ]

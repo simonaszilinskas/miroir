@@ -8,9 +8,10 @@ tries each of `OFFERS` in turn. Every machine carries the `miroir` tag: `leftove
 a crashed Mac left behind in `ZONES`, and `delete_leftovers` removes it. The worker on the
 machine also deletes it at its deadline (`miroir.remote.worker`).
 
-The demo machine (`miroir.jobs.demo`) is the one exception: it lives on, powered off between
-demos. It carries the `miroir-demo` tag too; `leftovers` lists it and `delete_leftovers` never
-touches it.
+The demo machine (`miroir.jobs.demo`) and the wake machine (`miroir.jobs.wake`) are the two
+exceptions: the first lives on, powered off between demos, and the second stays on. They carry
+the `miroir-demo` and `miroir-wake` tags too; `leftovers` lists them and `delete_leftovers`
+never touches them.
 
 Money: the price list below, in euros per hour without VAT, from Scaleway's public catalogue
 (`api.scaleway.com/product-catalog/v2alpha1/public-catalog/products`, read 2026-11-03),
@@ -55,6 +56,8 @@ ROOT_GB = 100
 TAG = "miroir"
 #: The demo machine's own tag, beside `TAG`: `delete_leftovers` leaves it alone.
 DEMO_TAG = "miroir-demo"
+#: The wake machine's: kept too, and not the demo machine (`find_demo` reads `DEMO_TAG`).
+WAKE_TAG = "miroir-wake"
 #: How long a machine may take to reach "running" once powered on.
 BOOT_TIMEOUT_S = 15 * 60
 #: How long deleting a machine may take before it is reported as left behind.
@@ -69,6 +72,7 @@ class Offer:
     eur_per_hour: float
     image: str = IMAGE_LABEL
     root_gb: int = ROOT_GB
+    volume_type: str = "sbs_volume"
 
     @property
     def eur_per_s(self) -> float:
@@ -192,7 +196,11 @@ class InstanceApi:
             "dynamic_ip_required": ip_id is None,
             "routed_ip_enabled": True,
             "volumes": {
-                "0": {"boot": True, "size": offer.root_gb * 10**9, "volume_type": "sbs_volume"}
+                "0": {
+                    "boot": True,
+                    "size": offer.root_gb * 10**9,
+                    "volume_type": offer.volume_type,
+                }
             },
         }
         if ip_id is not None:
@@ -496,7 +504,7 @@ def _signals_raise() -> Generator[None]:
 class Leftover:
     zone: str
     kind: str
-    """"server", "demo" (the demo machine, kept), "volume", "instance-volume" or "ip"."""
+    """"server", "demo" or "wake" (machines kept), "volume", "instance-volume" or "ip"."""
     id: str
     label: str
 
@@ -511,7 +519,7 @@ def leftovers(api: InstanceApi, zones: Sequence[str] = ZONES) -> list[Leftover]:
                 label = (
                     f"{server.get('name')} {server.get('commercial_type')} {server.get('state')}"
                 )
-                kind = "demo" if DEMO_TAG in tags else "server"
+                kind = "demo" if DEMO_TAG in tags else "wake" if WAKE_TAG in tags else "server"
                 found.append(Leftover(zone, kind, str(server["id"]), label))
         for volume in api.block_volumes(zone):
             if not volume.get("references"):
@@ -529,8 +537,8 @@ def leftovers(api: InstanceApi, zones: Sequence[str] = ZONES) -> list[Leftover]:
 
 
 def delete_leftovers(api: InstanceApi, found: Sequence[Leftover]) -> None:
-    """Servers first (with their volumes and IPs), then what is still loose. The demo
-    machine is never deleted here (`miroir demo destroy` does it)."""
+    """Servers first (with their volumes and IPs), then what is still loose. The demo and
+    wake machines are never deleted here (`miroir demo destroy` does the first)."""
     for item in found:
         if item.kind == "server":
             delete_machine(api, item.zone, item.id)
@@ -581,6 +589,10 @@ class MachineLedger:
             append_lines(self._path, [json.dumps(line).encode()])
         logger.info("%s: %d min of %s, €%.3f", name, minutes, kind, cost)
         return cost
+
+    def names(self) -> set[str]:
+        """The name of every line that holds a cost."""
+        return {str(line["name"]) for line in self._lines() if "name" in line}
 
     def total_eur(self) -> float:
         return sum(float(cast("float", line.get("cost_eur", 0.0))) for line in self._lines())

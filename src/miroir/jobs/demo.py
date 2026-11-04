@@ -22,6 +22,12 @@ Money: each time on, and the storage between demos, goes to the machines' ledger
 (`MachineLedger`) when a command sees it end (`settle`); `up` is refused when the longest
 session (`demo_max_hours`) would take the ledger past `Settings.scw_budget_eur`.
 
+The wake page (`miroir.jobs.wake`) can power the machine on with no Mac. `settle` reads its
+journal over SSH and bills its sessions under a name made from their start, so a session is
+billed once whatever happens: a Mac session stops at the stop before the next wake, and an
+unreadable journal leaves every session for a later command. After that it sends the wake page
+the ledger's total and which sessions the ledger holds (`Budget`).
+
 Secrets go to the machine over SSH, on standard input, into files only root reads. They are
 never on a command line, in cloud-init, or in a log.
 """
@@ -37,16 +43,18 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
-from typing import cast
+from typing import Protocol, cast
 
 import httpx
 
 from miroir.config import DEMO_INDEX, Settings
 from miroir.jobs.scaleway import (
+    CPU_IMAGE_LABEL,
     DEMO_TAG,
     IMAGE_LABEL,
     POLL_S,
     TAG,
+    WAKE_TAG,
     InstanceApi,
     MachineLedger,
     Offer,
@@ -56,6 +64,15 @@ from miroir.jobs.scaleway import (
     out_of_stock,
 )
 from miroir.jobs.scw_run import Shell, build_image
+from miroir.jobs.wake_server import (
+    BUDGET_FILE,
+    JOURNAL_FILE,
+    START_GRACE_S,
+    WAKE_ROOT,
+    Budget,
+    Session,
+    sessions_from,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -89,11 +106,39 @@ def offer_of(commercial_type: str) -> Offer:
     return max(DEMO_OFFERS, key=lambda o: o.eur_per_hour)
 
 
-#: Block Storage (5K IOPS) and a zonal flexible IPv4, in euros an hour, from the public
-#: catalogue (2026-11-03): €0.00013 per GB an hour, and €0.005 an hour for the IP.
+#: Block Storage (5K IOPS), a local disk and a zonal flexible IPv4, in euros an hour, from the
+#: public catalogue (2026-11-04): €0.00013 per GB, €0.000049 per GB, and €0.005 for the IP.
 VOLUME_EUR_PER_GB_HOUR = 0.00013
+LOCAL_EUR_PER_GB_HOUR = 0.000049
 IP_EUR_PER_HOUR = 0.005
 HOURS_PER_MONTH = 730
+
+WAKE_NAME = "miroir-wake"
+#: The wake machine: the cheapest type on sale, then the next, each with a 10 GB local disk
+#: (public catalogue, 2026-11-04). STARDUST1-S has 1 GB of memory, is not sold in fr-par-2 and
+#: is often short in fr-par-1 and nl-ams-1 ("shortage", 2026-11-04). It only needs the API.
+WAKE_OFFERS = (
+    Offer("pl-waw-2", "STARDUST1-S", 0.0006, CPU_IMAGE_LABEL, 10, "l_ssd"),
+    Offer("fr-par-2", "DEV1-S", 0.009, CPU_IMAGE_LABEL, 10, "l_ssd"),
+)
+#: The wake page's folders on its machine: the journal and the budget live in WAKE_STATE.
+WAKE_STATE = f"{WAKE_ROOT}/state"
+
+
+def wake_offer_of(commercial_type: str) -> Offer:
+    """The offer of a wake machine's type; an unknown one is priced as the dearest."""
+    for offer in WAKE_OFFERS:
+        if offer.commercial_type == commercial_type:
+            return offer
+    return max(WAKE_OFFERS, key=lambda o: o.eur_per_hour)
+
+
+def wake_eur_per_hour(commercial_type: str) -> float:
+    """The wake machine, its disk and its address: billed all the time."""
+    offer = wake_offer_of(commercial_type)
+    disk = offer.root_gb * LOCAL_EUR_PER_GB_HOUR
+    return offer.eur_per_hour + disk + IP_EUR_PER_HOUR
+
 
 #: On the machine. The site listens on the loopback only; Caddy takes ports 80 and 443.
 ROOT = "/opt/miroir"
@@ -162,6 +207,12 @@ class DemoState:
     """Its size: billed with the root volume, on or off."""
     index: str | None = None
     """The bundle the site serves, when installed by `install` or `crops` (`up` keeps it)."""
+    wake_type: str | None = None
+    """The wake machine's commercial type, once `wake-create` made it."""
+    wake_paid_until: float | None = None
+    """The wake machine is in the ledger up to here."""
+    wake_open: float | None = None
+    """The start of a session the wake page started and the ledger does not hold yet."""
 
 
 def read_state(path: Path) -> DemoState:
@@ -174,6 +225,7 @@ def read_state(path: Path) -> DemoState:
         raw.get("session_type"),
         raw.get("crops_volume"),
     )
+    paid, waking = raw.get("wake_paid_until"), raw.get("wake_open")
     return DemoState(
         None if start is None else float(start),
         None if rest is None else float(rest),
@@ -181,6 +233,9 @@ def read_state(path: Path) -> DemoState:
         None if volume is None else str(volume),
         int(raw.get("extra_gb") or 0),
         None if raw.get("index") is None else str(raw.get("index")),
+        None if raw.get("wake_type") is None else str(raw.get("wake_type")),
+        None if paid is None else float(paid),
+        None if waking is None else float(waking),
     )
 
 
@@ -229,6 +284,15 @@ def _machine(zone: str, server: dict[str, object]) -> DemoMachine:
     )
 
 
+def find_wake(api: InstanceApi) -> DemoMachine | None:
+    """The wake machine, in the zone of any offer it may have been made from."""
+    for zone in dict.fromkeys(o.zone for o in WAKE_OFFERS):
+        for server in api.servers(zone):
+            if WAKE_TAG in cast("list[str]", server.get("tags") or []):
+                return _machine(zone, server)
+    return None
+
+
 def wait_state(api: InstanceApi, machine: DemoMachine, want: str, timeout_s: float) -> DemoMachine:
     end = time.monotonic() + timeout_s
     while time.monotonic() < end:
@@ -247,6 +311,51 @@ def wait_state(api: InstanceApi, machine: DemoMachine, want: str, timeout_s: flo
 # --- money -------------------------------------------------------------------------------------
 
 
+class WakeUnreachableError(RuntimeError):
+    """The wake machine did not answer: its journal is unknown for now."""
+
+
+class WakeLink(Protocol):
+    """The Mac's two exchanges with the wake machine."""
+
+    def sessions(self) -> list[Session]: ...
+    def send_budget(self, budget: Budget) -> None: ...
+
+
+class ShellWake:
+    """The wake machine over SSH."""
+
+    def __init__(self, shell: Shell) -> None:
+        self._shell = shell
+
+    def _run(self, command: str, stdin: bytes | None = None) -> str:
+        try:
+            return self._shell.run(command, stdin=stdin, timeout=30)
+        except (RuntimeError, subprocess.TimeoutExpired) as err:
+            msg = f"the wake machine did not answer: {type(err).__name__}"
+            raise WakeUnreachableError(msg) from err
+
+    def sessions(self) -> list[Session]:
+        text = self._run(f"cat {WAKE_STATE}/{JOURNAL_FILE} 2>/dev/null || true")
+        return sessions_from(text.splitlines())
+
+    def send_budget(self, budget: Budget) -> None:
+        path = f"{WAKE_STATE}/{BUDGET_FILE}"
+        self._run(f"cat > {path}.new && mv {path}.new {path}", json.dumps(asdict(budget)).encode())
+
+
+def wake_shell(demo: Demo, wake: DemoMachine) -> WakeLink:
+    if wake.address is None:
+        msg = "the wake machine has no address"
+        raise WakeUnreachableError(msg)
+    return ShellWake(demo_shell(demo.settings, wake.address))
+
+
+def wake_session_name(session: Session) -> str:
+    """Its ledger name. The start names a session, so nothing can bill it twice."""
+    return f"{DEMO_NAME}-wake-{session.start:.3f}"
+
+
 @dataclass(frozen=True, slots=True)
 class Demo:
     """What the commands share: the API, the ledger and the Mac's notes."""
@@ -255,6 +364,7 @@ class Demo:
     api: InstanceApi
     clock: Callable[[], float] = time.time
     sleep: Callable[[float], None] = time.sleep
+    wake_link: Callable[[Demo, DemoMachine], WakeLink] = wake_shell
 
     @property
     def ledger(self) -> MachineLedger:
@@ -264,9 +374,14 @@ class Demo:
     def state_path(self) -> Path:
         return self.settings.demo_dir / "state.json"
 
-    def settle(self, machine: DemoMachine | None) -> DemoState:
-        """Write to the ledger what has ended since the last command: the storage up to now,
-        and the last session when the machine is off (it may have powered itself off)."""
+    def settle(self, machine: DemoMachine | None, *, need_wake: bool = False) -> DemoState:
+        """Write to the ledger what has ended since the last command: the storage and the wake
+        machine up to now, the sessions the wake page started, and the last session when the
+        machine is off (it may have powered itself off). Then tell the wake page.
+
+        With no journal to read, no session moves: without it a wake session looks like one
+        powered on from the console, and the next read would bill it twice. They wait for a
+        later command. `need_wake` raises instead, before anything is powered on."""
         state = read_state(self.state_path)
         now = self.clock()
         if machine is None:
@@ -282,30 +397,148 @@ class Demo:
                 purpose="demo storage",
             )
         state = replace(state, rest_paid_until=now)
-        if state.session_start is None and machine.state != "stopped":
+        wake = None if state.wake_type is None else find_wake(self.api)
+        state = self._bill_wake_machine(state, wake, now)
+        link, sessions = None, []
+        if wake is not None:
+            try:
+                link = self.wake_link(self, wake)
+                sessions = link.sessions()
+            except WakeUnreachableError as err:
+                if need_wake:
+                    msg = (
+                        f"{err}, so what it spent is unknown and the cap cannot be checked: "
+                        "start the wake machine, or wait, and try again"
+                    )
+                    raise RuntimeError(msg) from err
+                logger.warning("%s: its sessions wait for a later command", err)
+                write_state(self.state_path, state)
+                return state
+        state = self._bill_sessions(state, machine, sessions, now)
+        write_state(self.state_path, state)
+        if link is not None:
+            self._send_budget(link, state, sessions)
+        return state
+
+    def _bill_wake_machine(
+        self, state: DemoState, wake: DemoMachine | None, now: float
+    ) -> DemoState:
+        if state.wake_type is None:
+            return state
+        paid = state.wake_paid_until
+        if paid is not None and now > paid:
+            hours = (now - paid) / 3600
+            self.ledger.record_cost(
+                WAKE_NAME,
+                wake_offer_of(state.wake_type).zone,
+                f"{state.wake_type} + local disk + flexible IP",
+                minutes=math.ceil(hours * 60),
+                cost=hours * wake_eur_per_hour(state.wake_type),
+                purpose="wake machine",
+            )
+        if wake is None:
+            logger.warning("the wake machine is gone: no longer billed")
+            return replace(state, wake_type=None, wake_paid_until=None, wake_open=None)
+        return replace(state, wake_paid_until=now)
+
+    def _bill_sessions(
+        self, state: DemoState, machine: DemoMachine, sessions: list[Session], now: float
+    ) -> DemoState:
+        """The Mac's session and the wake page's, in order, each once."""
+        if state.session_start is not None:
+            # A wake means that session was over: the machine had to be off.
+            after = next((s for s in sessions if s.start >= state.session_start), None)
+            if after is not None:
+                stop = after.start if after.before_stop is None else after.before_stop
+                state = self._close_session(
+                    state, machine, min(max(stop, state.session_start), after.start)
+                )
+        paid = self.ledger.names()
+        waking = None
+        for session in sessions:
+            if session.cancelled or wake_session_name(session) in paid:
+                continue
+            end = session.end
+            if end is None:
+                # Scaleway says "stopped" for a moment after it accepts a power on.
+                if machine.state != "stopped" or now - session.start < START_GRACE_S:
+                    waking = session.start
+                    break
+                stopped = machine.changed if machine.changed is not None else now
+                end = min(max(stopped, session.start), now)
+            offer = offer_of(session.commercial_type)
+            self.ledger.record(wake_session_name(session), offer, end - session.start, "demo")
+        state = replace(state, wake_open=waking)
+        if state.session_start is None and machine.state != "stopped" and waking is None:
             # Powered on elsewhere (the console): count from its last change, or from now.
             state = replace(
                 state, session_start=machine.changed or now, session_type=machine.commercial_type
             )
         if state.session_start is not None and machine.state == "stopped":
             end = machine.changed if machine.changed is not None else now
-            end = min(max(end, state.session_start), now)
-            offer = offer_of(state.session_type or machine.commercial_type)
-            self.ledger.record(DEMO_NAME, offer, end - state.session_start, "demo")
-            state = replace(state, session_start=None, session_type=None)
-        write_state(self.state_path, state)
+            state = self._close_session(state, machine, min(max(end, state.session_start), now))
         return state
 
+    def _close_session(self, state: DemoState, machine: DemoMachine, end: float) -> DemoState:
+        assert state.session_start is not None
+        offer = offer_of(state.session_type or machine.commercial_type)
+        self.ledger.record(DEMO_NAME, offer, end - state.session_start, "demo")
+        return replace(state, session_start=None, session_type=None)
+
+    def budget(self, state: DemoState, sessions: list[Session]) -> Budget:
+        """What the wake page may count on. A session running from the Mac counts at its
+        longest: the page will not hear when it ends."""
+        settings = self.settings
+        spent = self.ledger.total_eur() + self.ledger.held_eur()
+        if state.session_start is not None:
+            kind = state.session_type or DEMO_OFFER.commercial_type
+            spent += settings.demo_max_hours * offer_of(kind).eur_per_hour
+        paid = self.ledger.names()
+        through = 0.0
+        for session in sessions:
+            if not session.cancelled and wake_session_name(session) not in paid:
+                break
+            through = session.start
+        return Budget(
+            spent_eur=spent,
+            cap_eur=settings.scw_budget_eur,
+            rest_eur_per_hour=self.at_rest_eur_per_hour(state),
+            sent_at=self.clock(),
+            billed_through=through,
+            session_hours=settings.demo_max_hours,
+            eur_per_hour=DEMO_OFFER.eur_per_hour,
+        )
+
+    def _send_budget(self, link: WakeLink, state: DemoState, sessions: list[Session]) -> None:
+        """Best effort: the page goes on counting from what it last heard."""
+        try:
+            link.send_budget(self.budget(state, sessions))
+        except WakeUnreachableError as err:
+            logger.warning("%s: the wake page keeps its last budget", err)
+
+    def _tell_wake(self, state: DemoState) -> None:
+        wake = None if state.wake_type is None else find_wake(self.api)
+        if wake is None:
+            return
+        try:
+            link = self.wake_link(self, wake)
+            self._send_budget(link, state, link.sessions())
+        except WakeUnreachableError as err:
+            logger.warning("%s: the wake page keeps its last budget", err)
+
     def at_rest_eur_per_hour(self, state: DemoState) -> float:
-        """What stays billed with the machine off."""
-        return rest_eur_per_hour(extra_gb=state.extra_gb)
+        """What stays billed with the machine off: its disks, its address, the wake machine."""
+        wake = 0.0 if state.wake_type is None else wake_eur_per_hour(state.wake_type)
+        return rest_eur_per_hour(extra_gb=state.extra_gb) + wake
 
     def month_at_rest(self, state: DemoState) -> float:
         return self.at_rest_eur_per_hour(state) * HOURS_PER_MONTH
 
-    def check_budget(self, hours: float, offer: Offer = DEMO_OFFER) -> None:
+    def check_budget(
+        self, hours: float, offer: Offer = DEMO_OFFER, *, also_eur: float = 0.0
+    ) -> None:
         spent = self.ledger.total_eur() + self.ledger.held_eur()  # machines alive in other runs
-        worst = hours * offer.eur_per_hour
+        worst = hours * offer.eur_per_hour + also_eur
         cap = self.settings.scw_budget_eur
         if spent + worst > cap:
             msg = (
@@ -316,10 +549,11 @@ class Demo:
 
     def session_cost(self, state: DemoState) -> float:
         """The open session's cost so far, rounded up to the minute as Scaleway bills."""
-        if state.session_start is None:
+        start = state.wake_open if state.session_start is None else state.session_start
+        if start is None:
             return 0.0
-        minutes = max(1, math.ceil((self.clock() - state.session_start) / 60))
-        return minutes * 60 * offer_of(state.session_type or "").eur_per_s
+        minutes = max(1, math.ceil((self.clock() - start) / 60))
+        return minutes * 60 * offer_of(state.session_type or DEMO_OFFER.commercial_type).eur_per_s
 
     # --- power -----------------------------------------------------------------------------
 
@@ -332,7 +566,7 @@ class Demo:
         those whose longest session would pass the cap, changing the machine's type while it
         is off; when none starts, tries again every `STOCK_WAIT_S`, `STOCK_TRIES` times.
         `only` tries that one type (to check how the site runs on it)."""
-        self.settle(machine)
+        self.settle(machine, need_wake=machine.state == "stopped")
         if machine.state in {"running", "starting"}:
             return wait_state(self.api, machine, "running", BOOT_TIMEOUT_S)
         if machine.state != "stopped":
@@ -368,6 +602,7 @@ class Demo:
                     read_state(self.state_path), session_start=self.clock(), session_type=current
                 )
                 write_state(self.state_path, started)
+                self._tell_wake(started)
                 return wait_state(self.api, machine, "running", BOOT_TIMEOUT_S)
             if attempt < STOCK_TRIES - 1:
                 logger.warning("no machine free yet; trying again in %.0f s", STOCK_WAIT_S)
