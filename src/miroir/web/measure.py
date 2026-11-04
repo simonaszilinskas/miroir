@@ -4,7 +4,8 @@
 test queries it is scored on, with their stored vectors (whole, as the models give them),
 their chroma spread and what each may not find. `site_search` ranks them as `Engine.search`
 ranks a photo: the same routing (`routing.route`) and fusion (`ranking.rank_photo`), the same
-MegaLoc store (whole, PCA-reduced or shortlisted). Everything measured on a bundle (the
+MegaLoc scores (whole, PCA-reduced or shortlisted, with crops: `engine.final_a3`). Crops are
+picked on the CPU here, seconds per query on all of POP. Everything measured on a bundle (the
 build report, the cut-offs, card levels, the sure margin, re-ranking, detection, round R4)
 goes through it.
 """
@@ -27,7 +28,8 @@ from miroir.eval.sets import Query, cluster_of, load_queries
 from miroir.eval.vectors import VectorSet, read_vectors
 from miroir.web import ranking
 from miroir.web.catalog import CATALOG_FILE, Catalog, read_catalog
-from miroir.web.engine import A3_FILE, A7_FILE, Projection, read_projection
+from miroir.web.crops import CropIndex, has_crops, read_crops, read_numpy_crops
+from miroir.web.engine import A3_FILE, A7_FILE, Projection, final_a3, read_projection
 from miroir.web.routing import (
     GUESS_FILE,
     ROUTING_FILE,
@@ -38,7 +40,7 @@ from miroir.web.routing import (
     read_routing,
     route,
 )
-from miroir.web.store import ExactStore, read_exact, shortlist_cosines
+from miroir.web.store import ExactStore, read_exact
 
 if TYPE_CHECKING:
     from miroir.web.bundle import IndexSpec
@@ -94,14 +96,17 @@ class SiteBundle:
     vectors: BundleVectors
     guess: Guess
     routing: Routing
+    crops: CropIndex | None = None
 
     @classmethod
     def load(cls, folder: Path) -> SiteBundle:
+        crops = read_numpy_crops(folder, mmap=True) if has_crops(folder) else None
         return cls(
             catalog=read_catalog(folder / CATALOG_FILE),
             vectors=BundleVectors.load(folder),
             guess=read_guess(folder / GUESS_FILE),
             routing=read_routing(folder / ROUTING_FILE),
+            crops=read_crops(folder, crops),
         )
 
 
@@ -249,8 +254,7 @@ def site_search(bundle: SiteBundle, asked: AskedSet, *, top: int) -> list[SiteHi
             shown[[catalog.image_row[i] for i in asked.hidden[q] if i in catalog.image_row]] = False
             a7 = np.where(shown, s7[j], -np.inf).astype(np.float32)
             a3 = np.where(shown, s3[j], -np.inf).astype(np.float32)
-            if vectors.exact is not None:
-                a3 = shortlist_cosines(vectors.exact, whole[j], a7, a3)
+            a3 = final_a3(vectors.exact, bundle.crops, whole[j], a7, a3, mask=shown, timings={})
             photo_type, bucket = route(bundle.routing, bundle.guess, asked.a7[q], asked.chroma[q])
             ranked = ranking.rank_photo(
                 ranking.entity_max(a7, catalog), ranking.entity_max(a3, catalog), bucket.a7_weight

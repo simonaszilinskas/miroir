@@ -461,20 +461,8 @@ class Engine:
         a7 = np.where(mask, self.gallery.a7(a7_query), -np.inf).astype(np.float32)
         a3 = np.where(mask, self.gallery.a3(a3_query), -np.inf).astype(np.float32)
         timings["vectors_photo"] = _ms(tick)
-        crop_rows: NDArray[np.int64] | None = None
-        crop_scores: Floats | None = None
-        if self.crops is not None and self.use_crops:
-            tick = time.monotonic()
-            crop_scores = self.crops.row_scores(a3_full, mask)
-            crop_rows = top_rows(crop_scores, self.crops.rule.shortlist)
-            timings["crops"] = _ms(tick)
-        tick = time.monotonic()
-        if self.exact is not None:
-            a3 = shortlist_cosines(self.exact, a3_full, a7, a3, extra=crop_rows)
-        if self.crops is not None and crop_rows is not None and crop_scores is not None:
-            weight = np.float32(self.crops.rule.weight)
-            a3[crop_rows] = np.maximum(a3[crop_rows], weight * crop_scores[crop_rows])
-        timings["exact"] = _ms(tick)
+        crops = self.crops if self.use_crops else None
+        a3 = final_a3(self.exact, crops, a3_full, a7, a3, mask=mask, timings=timings)
         photo_type, bucket = route(self.routing, self.guess, a7_query, chroma)
         return PhotoCosines(a7=a7, a3=a3, bucket=bucket, photo_type=photo_type, chroma=chroma)
 
@@ -617,6 +605,36 @@ class _Words:
     per_image: Floats
     found: bool
     """Some record holds one of the words (BM25 matched)."""
+
+
+def final_a3(
+    exact: ExactStore | None,
+    crops: CropIndex | None,
+    a3_full: Floats,
+    a7: Floats,
+    a3: Floats,
+    *,
+    mask: NDArray[np.bool_],
+    timings: dict[str, float],
+) -> Floats:
+    """Each image's MegaLoc score from its stored cosine `a3`: exact on the shortlist, lifted by
+    its best crop. `a3_full` is the whole unit query; `mask` the images left. The site's
+    searches and `miroir.web.measure` both end here."""
+    crop_rows: NDArray[np.int64] | None = None
+    crop_scores: Floats | None = None
+    if crops is not None:
+        tick = time.monotonic()
+        crop_scores = crops.row_scores(a3_full, mask)
+        crop_rows = top_rows(crop_scores, crops.rule.shortlist)
+        timings["crops"] = _ms(tick)
+    tick = time.monotonic()
+    if exact is not None:
+        a3 = shortlist_cosines(exact, a3_full, a7, a3, extra=crop_rows)
+    if crops is not None and crop_rows is not None and crop_scores is not None:
+        weight = np.float32(crops.rule.weight)
+        a3[crop_rows] = np.maximum(a3[crop_rows], weight * crop_scores[crop_rows])
+    timings["exact"] = _ms(tick)
+    return a3
 
 
 def word_signals(

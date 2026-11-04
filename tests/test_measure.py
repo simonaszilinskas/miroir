@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,12 +13,30 @@ from numpy.typing import NDArray
 from miroir.eval.sets import Query
 from miroir.eval.vectors import Route, RunInfo, VectorSet
 from miroir.web import ranking
-from miroir.web.calibrate import search_set
-from miroir.web.engine import Engine, Projection
-from miroir.web.measure import AskedSet, BundleVectors, SiteBundle, query_sets, site_search
-from miroir.web.routing import Bucket, PhotoType, Routing
+from miroir.web.calibrate import score_sets, search_set
+from miroir.web.catalog import CATALOG_FILE, CatalogData, write_catalog
+from miroir.web.crops import CropRule, read_crops
+from miroir.web.engine import A3_FILE, A7_FILE, Engine, Projection
+from miroir.web.measure import (
+    IDS_FILE,
+    AskedSet,
+    BundleVectors,
+    SiteBundle,
+    query_sets,
+    site_search,
+)
+from miroir.web.routing import (
+    GUESS_FILE,
+    ROUTING_FILE,
+    Bucket,
+    PhotoType,
+    Routing,
+    write_guess,
+    write_routing,
+)
 from miroir.web.store import ExactStore, quantize_rows
 from tests import web_helpers as h
+from tests.test_crop_short import _crop_bundle
 
 Floats = NDArray[np.float32]
 GREY_BELOW = 2.0
@@ -130,6 +150,54 @@ def test_site_search_ranks_as_the_engine(
         assert hit.bucket == photo.bucket
         assert hit.entities == tuple(engine.catalog.entity_ids[int(e)] for e in top)
         assert hit.confidences == pytest.approx([photo.confidence(int(e)) for e in top], abs=1e-3)
+
+
+def _with_crops(folder: Path, a3: Floats) -> None:
+    """Crop files of the `_pair` index, where a window of image 4 shows what photo 0 shows."""
+    crops = h.unit_rows(12, 12, seed=7)
+    crops[9] = a3[0]
+    rule = CropRule(per_file=2, rescore=4, shortlist=1)
+    _crop_bundle(folder, crops, [0, 1, 2, 3, 4, 5], rule)
+
+
+def test_site_search_uses_crops_as_the_engine_does(tmp_path: Path) -> None:
+    plain, engine, a7, a3 = _pair(building=False, exact=True)
+    _with_crops(tmp_path, a3)
+    engine.crops = read_crops(tmp_path)
+    bundle = replace(plain, crops=read_crops(tmp_path))
+    asked = _asked(a7, a3, 30.0, (0, 2))
+    for q, row in enumerate((0, 2)):
+        mask = np.ones(len(IDS), dtype=bool)
+        mask[row] = False
+        photo = engine.photo_of(engine.vector_cosines(a7[row], a3[row], 30.0, mask, {}))
+        top = ranking.top_entities(ranking.fuse(photo.signals), 3)
+        hit = site_search(bundle, asked, top=3)[q]
+        assert hit.entities == tuple(engine.catalog.entity_ids[int(e)] for e in top)
+        assert hit.confidences == pytest.approx([photo.confidence(int(e)) for e in top], abs=1e-3)
+    with_crops = site_search(bundle, asked, top=3)[0]
+    without = site_search(plain, asked, top=3)[0]
+    assert with_crops.confidences != pytest.approx(without.confidences, abs=1e-3)
+
+
+def test_a_hidden_image_s_crops_are_hidden_too(tmp_path: Path) -> None:
+    plain, _, a7, a3 = _pair(building=False, exact=True)
+    _with_crops(tmp_path, a3)
+    bundle = replace(plain, crops=read_crops(tmp_path))
+    asked = replace(_asked(a7, a3, 30.0, (0,)), hidden=((IDS[0], IDS[4]),))
+    assert "r1" not in site_search(bundle, asked, top=3)[0].best_images
+
+
+def test_a_bundle_is_read_with_its_crops(tmp_path: Path) -> None:
+    plain, _, a7, a3 = _pair(building=False)
+    write_catalog(tmp_path / CATALOG_FILE, CatalogData(plain.catalog.images, plain.catalog.records))
+    (tmp_path / IDS_FILE).write_text("".join(f"{i}\n" for i in IDS))
+    np.save(tmp_path / A7_FILE, a7.astype(np.float16))
+    np.save(tmp_path / A3_FILE, a3.astype(np.float16))
+    write_guess(tmp_path / GUESS_FILE, plain.guess)
+    write_routing(tmp_path / ROUTING_FILE, plain.routing)
+    assert SiteBundle.load(tmp_path).crops is None
+    _with_crops(tmp_path, a3)
+    assert SiteBundle.load(tmp_path).crops is not None
 
 
 def test_a_colour_building_photo_goes_to_the_colour_bucket() -> None:
