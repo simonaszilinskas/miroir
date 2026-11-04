@@ -102,6 +102,12 @@ class GpuGallery:
         return self._a3[row].float().cpu().numpy()
 
 
+#: GPU memory that holds the short crops too. An L4 (24 GB) does not: the rest of the site takes
+#: 19 GB, and with the crops' 2.6 GB every search ran out of memory (2026-11-04). The CPU then
+#: picks the crops, about 1.2 s a photo.
+CROPS_GPU_GB = 30
+
+
 class GpuCrops:
     """A bundle's short crop vectors (`miroir.web.crops`) on the GPU in int8, picked in
     float32 blocks. Copied up from the memory-mapped file block by block, so host memory
@@ -135,11 +141,18 @@ class GpuCrops:
         return np.sort(best.cpu().numpy().astype(np.int64))
 
 
+def _crops_fit() -> bool:
+    """The GPU has room for the short crops beside the rest (`CROPS_GPU_GB`)."""
+    return (
+        DEVICE != "cpu" and torch.cuda.get_device_properties(0).total_memory >= CROPS_GPU_GB * 1e9
+    )
+
+
 def load_search(directory: Path, captions: CaptionReader | None = None) -> Engine:
-    """Everything a search container needs, loaded once at start. Without a GPU, crops stay
-    in host memory and the CPU scores them."""
+    """Everything a search container needs, loaded once at start. Without a GPU that has room
+    for them, crops stay in host memory and the CPU scores them."""
     gallery = GpuGallery(directory)
-    crops = GpuCrops(directory) if has_crops(directory) and DEVICE != "cpu" else None
+    crops = GpuCrops(directory) if has_crops(directory) and _crops_fit() else None
     return load_engine(directory, QueryModels(), gallery, captions, crops)
 
 
