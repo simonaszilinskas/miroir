@@ -81,7 +81,7 @@ Paris has none). Each command starts a machine, builds the job image on it from
 `docker/Dockerfile` with this checkout's code (about 4 minutes), runs, and deletes the machine
 with its volume and IP: on success, on error and on Ctrl-C. The machine also deletes itself at
 `--max-hours`, even if the Mac is gone. Every machine carries the `miroir` tag, so
-`miroir scw ps` finds anything left behind and `miroir scw cleanup` deletes it. The one
+`miroir scw ps` finds anything left behind and `miroir scw cleanup` deletes it. The
 machines that live on are the website's demo machine and its wake machine (`miroir demo`,
 prototype.md, section Hosting): `scw ps` lists them as `demo` and `wake`, and `scw cleanup`
 leaves them alone.
