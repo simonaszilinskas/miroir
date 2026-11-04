@@ -41,7 +41,8 @@ def scw(tmp_path: Path) -> Settings:
         "scw_project_id": "project",
         "hf_token": None,
     }
-    return Settings(data_dir=tmp_path / "data", exports_dir=FIXTURE_EXPORTS).model_copy(update=keys)
+    settings = Settings(data_dir=tmp_path / "data", exports_dir=FIXTURE_EXPORTS)
+    return settings.model_copy(update={**keys, "scw_budget_eur": 5.0})
 
 
 class FakeApi:

@@ -35,7 +35,7 @@ Every setting is read by `src/miroir/config.py`, from the environment or from `.
 | `MISTRAL_API_KEY` | Mistral Large 4 on Mistral's own API, for the agentic search when `OPENROUTER_API_KEY` is not set (OpenRouter wins when both are) |
 | `HF_TOKEN` | Gated model weights, read on a Scaleway machine |
 | `SCW_ACCESS_KEY`, `SCW_SECRET_KEY`, `SCW_DEFAULT_PROJECT_ID`, `SCW_DEFAULT_REGION`, `SCW_DEFAULT_ZONE` | Scaleway: GPU machines and Object Storage (the scw CLI's own names) |
-| `MIROIR_SCW_BUDGET_EUR` | Cap on all Scaleway GPU machines together, in euros (at most `SCW_BUDGET_EUR`, 5); their own ledger, `~/miroir-data/scaleway/spend.jsonl` |
+| `MIROIR_SCW_BUDGET_EUR` | Cap on all Scaleway GPU machines together, in euros (at most `SCW_BUDGET_EUR`, 95); their own ledger, `~/miroir-data/scaleway/spend.jsonl` |
 | `MIROIR_SCW_BUCKET_PREFIX` | Start of the bucket names (default `miroir`). Bucket names are shared by every Scaleway customer, so a taken name needs another prefix |
 | `MIROIR_BUDGET_USD` | Spending cap for paid model runs in dollars (OpenRouter; Modal too before 2026-11-03). Scaleway machines have their own cap. The caps are constants in `config.py` (`BUDGET_USD`, `BUDGET_RESERVE_USD`, `PROBE_BUDGET_USD`, `SCW_BUDGET_EUR`): a variable may lower one; set above it, every command stops. The old name `MIROIR_OPENROUTER_BUDGET_USD` still works |
 | `MIROIR_APP_PASSWORD`, `MIROIR_SESSION_SECRET` | The prototype website's shared password and cookie key (`miroir web secret`; `miroir demo install` sends the password to the demo machine) |
@@ -114,7 +114,7 @@ and `words embed`; 2 for the `embed` commands.
 in euros, rounded up to the minute. It is kept apart from the dollar budget (`MIROIR_BUDGET_USD`):
 another account pays. Before it starts a machine, the command adds the dearest offer's price
 for the whole of `--max-hours` to the ledger's total and to what machines alive in other
-runs hold, and refuses when that passes `MIROIR_SCW_BUDGET_EUR` (default €5). Its own longest
+runs hold, and refuses when that passes `MIROIR_SCW_BUDGET_EUR` (default €95). Its own longest
 life stays held in the ledger until it is deleted and written down. The plan allows €100 in all
 (search-levels.md); raising the cap is a project decision: `SCW_BUDGET_EUR` in `config.py`.
 
@@ -150,10 +150,10 @@ not, in 4,096 pieces (`--first`, `--last`), with July's preprocessing (512 px JP
 How the first full build ran (2026-11-03), and how to run it again:
 
 ```sh
-MIROIR_SCW_BUDGET_EUR=62 nohup caffeinate -ims uv run miroir scw pop-embed \
+nohup caffeinate -ims uv run miroir scw pop-embed \
   --first 41 --last 1053 --a7-batch 64 --a7-streams 2 --l40s --max-hours 8 > embed-41-1053.log 2>&1 &
 # the same for 1054-2067, 2068-3081 and 3082-4095 (`miroir.jobs.bulk.piece_ranges`)
-MIROIR_SCW_BUDGET_EUR=50 nohup caffeinate -ims uv run miroir scw pop-index --max-hours 4 > pop-index.log 2>&1 &
+nohup caffeinate -ims uv run miroir scw pop-index --max-hours 4 > pop-index.log 2>&1 &
 uv run miroir scw pop-coverage   # writes ~/miroir-data/index/coverage-pop-all.json
 ```
 
@@ -177,7 +177,7 @@ serves them:
 uv run miroir scw crop-short-slice            # crops of the slice kept, for `eval crop-short`
 uv run miroir eval crop-short                 # eval/results/R3/SL-crop-short.json
 uv run miroir scw crop-embed-spec --dims 256 --precision fp16   # the spec of the full run
-MIROIR_SCW_BUDGET_EUR=108 nohup caffeinate -ims uv run miroir scw crop-embed \
+nohup caffeinate -ims uv run miroir scw crop-embed \
   --first 0 --last 1023 --max-hours 6 > crops-a.log 2>&1 &
 # the same for 1024-2047, 2048-3071, 3072-4095; `--reverse` puts a second machine on a
 # range from its other end
