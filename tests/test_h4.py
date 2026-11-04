@@ -7,7 +7,7 @@ import asyncio
 import json
 from collections.abc import Mapping
 from dataclasses import fields, replace
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import numpy as np
@@ -25,7 +25,7 @@ from miroir.eval.h4_visitor import (
 from miroir.eval.offline import NoModels, OfflineBackend, OfflineError, OfflineWorld, StoredQuery
 from miroir.eval.sets import Query
 from miroir.eval.vectors import Route, RunInfo, VectorSet
-from miroir.jobs.agent_calls import AgentKit, CachedModel, CallCache
+from miroir.jobs.agent_calls import AgentKit, CachedModel, CallCache, CallRecord
 from miroir.jobs.openrouter import JSON, ChatAnswer
 from miroir.jobs.spend import Budget, BudgetError, RunSpend, SpendKind, SpendLedger
 from miroir.records.bases import Base
@@ -373,3 +373,33 @@ def test_two_queries_with_the_same_photo_bytes_keep_their_own_vectors() -> None:
     query = ToolQuery(SearchKind.IMAGE, image=PHOTO, top_k=1)
     assert asyncio.run(first.tool_search(query)).hits[0].entity_id == "PA1"
     assert asyncio.run(second.tool_search(query)).hits[0].entity_id == "OBJ2"
+
+
+def _record(key: str) -> CallRecord:
+    return CallRecord(
+        key=key,
+        model="m",
+        query_id="q",
+        text="an answer",
+        tool_calls=(),
+        prompt_tokens=1,
+        completion_tokens=1,
+        cached_tokens=0,
+        cost_usd=0.01,
+        finish_reason="stop",
+        at=datetime(2026, 11, 4, tzinfo=UTC),
+    )
+
+
+def test_a_half_written_last_line_loses_only_that_answer(tmp_path: Path) -> None:
+    path = tmp_path / "calls.jsonl"
+    CallCache(path).put(_record("paid"))
+    with path.open("ab") as out:
+        out.write(b'{"key": "torn", "mod')
+    cache = CallCache(path)
+    assert cache.get("paid") == _record("paid")
+    assert cache.get("torn") is None
+    cache.put(_record("next"))  # no glue onto the torn line
+    again = CallCache(path)
+    assert again.get("paid") is not None
+    assert again.get("next") is not None

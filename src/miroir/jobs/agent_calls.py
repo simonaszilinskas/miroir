@@ -22,6 +22,7 @@ from pathlib import Path
 
 from pydantic import ConfigDict, TypeAdapter
 
+from miroir.jobs.durable import append_lines, read_lines
 from miroir.jobs.openrouter import JSON, ChatAnswer, ToolCall
 from miroir.jobs.spend import BudgetError, RunSpend
 from miroir.web.chat_model import ChatModel, ModelError
@@ -75,12 +76,9 @@ class CallCache:
         self.path = path
         self._lock = threading.Lock()
         self._by_key: dict[str, CallRecord] = {}
-        if path.exists():
-            with path.open("rb") as lines:
-                for line in lines:
-                    if line.strip():
-                        record = _RECORD.validate_json(line)
-                        self._by_key[record.key] = record
+        for line in read_lines(path):
+            record = _RECORD.validate_json(line)
+            self._by_key[record.key] = record
 
     def get(self, key: str) -> CallRecord | None:
         with self._lock:
@@ -88,10 +86,7 @@ class CallCache:
 
     def put(self, record: CallRecord) -> None:
         with self._lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with self.path.open("ab") as out:
-                out.write(_RECORD.dump_json(record) + b"\n")
-                out.flush()
+            append_lines(self.path, [_RECORD.dump_json(record)])
             self._by_key[record.key] = record
 
 
