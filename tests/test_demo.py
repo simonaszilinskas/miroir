@@ -16,15 +16,20 @@ from typing import cast
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from typer.testing import CliRunner
 
+from miroir.cli import demo as cli_demo
 from miroir.config import Settings
 from miroir.jobs import demo as demo_module
 from miroir.jobs import scaleway
+from miroir.jobs import wake as wake_jobs
 from miroir.jobs.demo import (
     DEMO_OFFER,
+    WAKE_OFFERS,
     Demo,
     DemoMachine,
     DemoState,
+    ShellWake,
     WakeLink,
     WakeUnreachableError,
     WatchRule,
@@ -56,6 +61,7 @@ from miroir.jobs.scaleway import (
     leftovers,
 )
 from miroir.jobs.scw_run import Shell
+from miroir.jobs.wake import create_wake, install_wake
 from miroir.jobs.wake_server import Budget, Seen, Session, Target, Waker
 from miroir.web.app import create_app
 from miroir.web.fake import LocalBackend
@@ -104,9 +110,11 @@ class FakeApi:
         self.reserved: list[JSON] = []
         self.actions: list[tuple[str, str]] = []
         self.made_with_ip: str | None = None
+        self.made_on: scaleway.Offer | None = None
 
     def create_ip(self, zone: str, tags: list[str]) -> JSON:
-        ip: JSON = {"id": "ip1", "address": "51.15.1.2", "tags": tags, "server": None}
+        number = len(self.reserved) + 1
+        ip: JSON = {"id": f"ip{number}", "address": "51.15.1.2", "tags": tags, "server": None}
         self.reserved.append(ip)
         return ip
 
@@ -114,8 +122,10 @@ class FakeApi:
         self, offer: scaleway.Offer, name: str, tags: list[str], *, ip_id: str | None = None
     ) -> JSON:
         self.made_with_ip = ip_id
+        self.made_on = offer
+        server_id = "s1" if name == "miroir-demo" else "w1"
         server: JSON = {
-            "id": "s1",
+            "id": server_id,
             "name": name,
             "state": "stopped",
             "tags": tags,
@@ -124,8 +134,17 @@ class FakeApi:
             "modification_date": "2026-11-03T10:00:00+00:00",
             "volumes": {"0": {"id": "v1", "volume_type": "sbs_volume"}},
         }
-        self.by_id["s1"] = server
+        self.by_id[server_id] = server
         return server
+
+    def delete_server(self, zone: str, server_id: str) -> None:
+        del self.by_id[server_id]
+
+    def delete_ip(self, zone: str, ip_id: str) -> None:
+        self.reserved = [ip for ip in self.reserved if ip["id"] != ip_id]
+
+    def delete_block_volume(self, zone: str, volume_id: str) -> None:
+        pass
 
     def set_user_data(self, zone: str, server_id: str, key: str, text: str) -> None:
         assert "ssh-ed25519" in text
@@ -145,6 +164,8 @@ class FakeApi:
             self.by_id[server_id]["state"] = "running"
         elif action == "poweroff":
             self.by_id[server_id]["state"] = "stopped"
+        elif action == "terminate":
+            del self.by_id[server_id]
 
     def server(self, zone: str, server_id: str) -> JSON | None:
         return self.by_id.get(server_id)
@@ -929,3 +950,192 @@ def test_every_session_is_billed_once_whoever_started_it_and_whenever_the_mac_lo
 
 def dataclass_budget(settings: Settings) -> Budget:
     return Budget(0.0, settings.scw_budget_eur, 0.0, 0.0, 0.0, 8.0, 0.79)
+
+
+# --- making and installing the wake machine ------------------------------------------------------
+
+
+class InstallShell:
+    """Writes down each command and what it got on standard input."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, bytes | None]] = []
+
+    def run(self, command: str, *, stdin: bytes | None = None, **_: object) -> str:
+        self.calls.append((command, stdin))
+        return ""
+
+    def sent(self, name: str) -> bytes:
+        return next(s for c, s in self.calls if name in c and s is not None)
+
+
+def installed(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, wake: FakeWake
+) -> tuple[Demo, InstallShell, DemoMachine, DemoMachine]:
+    fake, clock = FakeApi(), Clock()
+    demo = with_wake(settings, fake, clock, wake)
+    monkeypatch.setattr(wake_jobs, "wait_site", lambda *_: 1.0)
+    found = find_wake(_api(fake))
+    assert found is not None
+    return demo, InstallShell(), seen(fake), found
+
+
+def test_the_wake_machine_is_a_cheap_machine_with_a_flexible_ip_and_its_own_tag(
+    settings: Settings,
+) -> None:
+    fake, clock = FakeApi(), Clock()
+    demo, machine = made(settings, fake, clock)
+    machine = demo.power_off(machine)
+    fake.free = {"STARDUST1-S"}
+    wake = create_wake(demo, machine, "ssh-ed25519 AAAA test")
+    assert fake.made_with_ip == "ip2"
+    assert fake.made_on == WAKE_OFFERS[0]
+    assert wake.commercial_type == "STARDUST1-S"
+    assert wake.zone == "pl-waw-2"
+    tags = set(cast("list[str]", fake.by_id["w1"]["tags"]))
+    assert tags == {"miroir", "miroir-wake", "AUTHORIZED_KEY=ssh-ed25519_AAAA_test"}
+    state = read_state(demo.state_path)
+    assert state.wake_type == "STARDUST1-S"
+    assert state.wake_paid_until == clock.now
+    with pytest.raises(RuntimeError, match="exists already"):
+        create_wake(demo, machine, "ssh-ed25519 AAAA test")
+
+
+def test_a_wake_machine_has_a_local_disk_and_the_next_offer_is_tried(settings: Settings) -> None:
+    assert [o.commercial_type for o in WAKE_OFFERS] == ["STARDUST1-S", "DEV1-S"]
+    assert {o.volume_type for o in WAKE_OFFERS} == {"l_ssd"}
+    assert {o.image for o in WAKE_OFFERS} == {"ubuntu_noble"}
+    fake, clock = FakeApi(), Clock()
+    demo, machine = made(settings, fake, clock)
+    machine = demo.power_off(machine)
+    fake.free = {"DEV1-S"}
+    assert create_wake(demo, machine, "ssh-ed25519 AAAA test").commercial_type == "DEV1-S"
+    assert read_state(demo.state_path).wake_type == "DEV1-S"
+    assert len(fake.reserved) == 2  # the demo's and this one: the first try gave its IP back
+
+
+def test_a_failed_wake_create_leaves_the_state_as_it_was(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    demo, machine = made(settings, fake, clock)
+    machine = demo.power_off(machine)
+    fake.free = set()
+    with pytest.raises(RuntimeError, match="no wake machine could start"):
+        create_wake(demo, machine, "ssh-ed25519 AAAA test")
+    assert read_state(demo.state_path).wake_type is None
+    assert list(fake.by_id) == ["s1"]
+
+
+def test_wake_create_is_refused_past_the_cap(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    demo, machine = made(settings, fake, clock)
+    machine = demo.power_off(machine)
+    room = settings.scw_budget_eur - demo.ledger.total_eur() - 8 * DEMO_OFFER.eur_per_hour
+    MachineLedger(settings.scaleway_dir / "spend.jsonl").record_cost(
+        "earlier", "fr-par-2", "L40S", minutes=1, cost=room - 1.0, purpose="embed"
+    )
+    with pytest.raises(RuntimeError, match="no wake machine could start"):
+        create_wake(demo, machine, "ssh-ed25519 AAAA test")  # a month is €4.45
+    assert list(fake.by_id) == ["s1"]
+    assert len(fake.reserved) == 1
+
+
+def test_wake_install_is_refused_past_the_cap(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demo, shell, machine, wake = installed(settings, monkeypatch, FakeWake())
+    MachineLedger(settings.scaleway_dir / "spend.jsonl").record_cost(
+        "earlier", "fr-par-2", "L40S", minutes=1, cost=46.0, purpose="embed"
+    )
+    with pytest.raises(RuntimeError, match="Scaleway cap"):
+        install_wake(demo, machine, wake, cast("Shell", shell))
+    assert shell.calls == []
+
+
+def test_secrets_reach_the_wake_machine_only_on_standard_input(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = FakeWake()
+    demo, shell, machine, wake = installed(settings, monkeypatch, link)
+    url = install_wake(demo, machine, wake, cast("Shell", shell))
+    assert url == "https://151-115-1-2.sslip.io"
+    commands = " ".join(command for command, _ in shell.calls)
+    for secret in (PASSWORD, "test-secret"):
+        assert secret not in commands
+    secrets_command = next(c for c, _ in shell.calls if "secrets.json" in c)
+    assert secrets_command.startswith("umask 077")
+    assert json.loads(shell.sent("secrets.json")) == {
+        "password": PASSWORD,
+        "scw_secret_key": "test-secret",
+    }
+    for name, content in (
+        ("target.json", shell.sent("target.json")),
+        ("Caddyfile", shell.sent("Caddyfile")),
+        ("service", shell.sent(".service")),
+    ):
+        assert PASSWORD.encode() not in content, name
+        assert b"test-secret" not in content, name
+
+
+def test_wake_install_sends_the_machine_the_budget_and_the_page(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = FakeWake()
+    demo, shell, machine, wake = installed(settings, monkeypatch, link)
+    install_wake(demo, machine, wake, cast("Shell", shell))
+    target = Target(**json.loads(shell.sent("target.json")))
+    assert target == Target("s1", "fr-par-2", "https://51-15-1-2.sslip.io", "L4-1-24G")
+    budget = link.budgets[-1]
+    assert budget.spent_eur == pytest.approx(demo.ledger.total_eur())
+    assert budget.cap_eur == settings.scw_budget_eur
+    assert budget.session_hours == 8.0
+    assert budget.eur_per_hour == DEMO_OFFER.eur_per_hour
+    assert budget.rest_eur_per_hour == demo.at_rest_eur_per_hour(read_state(demo.state_path))
+    assert shell.sent("wake_server.py").startswith(b'"""The wake page')
+    assert "reverse_proxy 127.0.0.1:8090" in shell.sent("Caddyfile").decode()
+    assert shell.sent("Caddyfile").startswith(b"151-115-1-2.sslip.io {")
+    unit = shell.sent(".service").decode()
+    assert "import wake_server; wake_server.serve()" in unit
+    assert "Restart=always" in unit
+    assert "ReadWritePaths=/opt/miroir-wake/state" in unit
+    assert "WantedBy=multi-user.target" in unit
+
+
+def test_the_mac_reads_the_journal_over_ssh_and_a_failed_shell_is_unreachable() -> None:
+    class Journal:
+        answer = '{"start": 1.0, "type": "L4-1-24G", "before_stop": null}\n{"end": 2.0, "of": 1.0}'
+
+        def run(self, command: str, **_: object) -> str:
+            assert "wakes.jsonl" in command
+            if self.answer == "":
+                raise RuntimeError("no route")
+            return self.answer
+
+    shell = Journal()
+    link = ShellWake(cast("Shell", shell))
+    assert link.sessions() == [Session(1.0, "L4-1-24G", end=2.0)]
+    shell.answer = ""
+    with pytest.raises(WakeUnreachableError):
+        link.sessions()
+
+
+def test_demo_destroy_refuses_while_the_wake_machine_exists(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, clock = FakeApi(), Clock()
+    demo = with_wake(settings, fake, clock, FakeWake())
+    monkeypatch.setattr(cli_demo, "_need_demo", lambda: (demo, seen(fake)))
+    done = CliRunner().invoke(cli_demo.app, ["destroy", "--yes"])
+    assert done.exit_code == 1
+    assert "s1" in fake.by_id
+
+
+def test_demo_status_shows_the_wake_page_and_the_cost_with_it(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, clock = FakeApi(), Clock()
+    demo = with_wake(settings, fake, clock, FakeWake())
+    monkeypatch.setattr(cli_demo, "_need_demo", lambda: (demo, seen(fake)))
+    done = CliRunner().invoke(cli_demo.app, ["status"])
+    assert done.exit_code == 0, done.output
+    assert "wake page https://151-115-1-2.sslip.io" in done.output
+    assert "at rest €17.59 a month" in done.output  # the test's machine has no crop volume

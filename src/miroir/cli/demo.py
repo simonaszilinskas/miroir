@@ -99,6 +99,34 @@ def demo_crops(
     typer.echo(f"site up at {machine.url} with {index} ({waited:.0f} s to load)")
 
 
+@app.command("wake-create")
+def demo_wake_create() -> None:
+    """Make the wake machine (once) and install the wake page: about €4.50 a month."""
+    from miroir.jobs.demo import demo_key  # noqa: PLC0415
+    from miroir.jobs.wake import create_wake, install_on  # noqa: PLC0415
+
+    demo, machine = _need_demo()
+    public = demo_key(demo.settings).with_suffix(".pub").read_text().strip()
+    wake = create_wake(demo, machine, public)
+    url = install_on(demo, machine, wake)
+    typer.echo(f"wake page at {url}, on {wake.commercial_type} in {wake.zone}")
+    typer.echo(f"at rest, with the demo machine: {_month_at_rest(demo)}")
+
+
+@app.command("wake-install")
+def demo_wake_install() -> None:
+    """Send the code, the password, the key, the ledger's total and the cap to the wake page."""
+    from miroir.jobs.demo import find_wake  # noqa: PLC0415
+    from miroir.jobs.wake import install_on  # noqa: PLC0415
+
+    demo, machine = _need_demo()
+    wake = find_wake(demo.api)
+    if wake is None:
+        typer.echo("no wake machine: `uv run miroir demo wake-create` makes it (once)", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"wake page at {install_on(demo, machine, wake)}")
+
+
 @app.command("up")
 def demo_up(
     idle_minutes: Annotated[
@@ -155,14 +183,16 @@ def demo_status() -> None:
     """State, address, time on, this session's cost, and the ledger's total."""
     import time  # noqa: PLC0415
 
-    from miroir.jobs.demo import demo_shell, minutes_since_visit  # noqa: PLC0415
+    from miroir.jobs.demo import demo_shell, find_wake, minutes_since_visit  # noqa: PLC0415
 
     demo, machine = _need_demo()
     state = demo.settle(machine)
     typer.echo(f"{machine.state}  {machine.url}  ({machine.server_id}, {machine.zone})")
-    if state.session_start is not None:
-        on = (time.time() - state.session_start) / 60
-        typer.echo(f"on for {on:.0f} min, €{demo.session_cost(state):.2f} so far")
+    started = state.wake_open if state.session_start is None else state.session_start
+    if started is not None:
+        on = (time.time() - started) / 60
+        how = "" if state.session_start is not None else " (from the wake page)"
+        typer.echo(f"on for {on:.0f} min, €{demo.session_cost(state):.2f} so far{how}")
     if machine.state == "running" and machine.address is not None:
         seen = minutes_since_visit(demo_shell(demo.settings, machine.address))
         if seen is not None:
@@ -171,6 +201,9 @@ def demo_status() -> None:
         f"at rest {_month_at_rest(demo)}; spent on Scaleway: €{demo.ledger.total_eur():.2f} "
         f"of €{demo.settings.scw_budget_eur:.2f}"
     )
+    wake = find_wake(demo.api)
+    if wake is not None:
+        typer.echo(f"wake page {wake.url}  ({wake.state}, {wake.commercial_type}, {wake.zone})")
 
 
 @app.command("logs")
@@ -204,9 +237,18 @@ def demo_destroy(
     *, yes: Annotated[bool, typer.Option("--yes", help="Delete without asking.")] = False
 ) -> None:
     """Delete the demo machine, its disk and its address (the URL changes after that)."""
+    from miroir.jobs.demo import find_wake  # noqa: PLC0415
     from miroir.jobs.scaleway import delete_machine  # noqa: PLC0415
 
     demo, machine = _need_demo()
+    wake = find_wake(demo.api)
+    if wake is not None:
+        typer.echo(
+            f"the wake machine {wake.server_id} ({wake.zone}) still points at this one: "
+            "delete it first in the Scaleway console",
+            err=True,
+        )
+        raise typer.Exit(1)
     if not yes and not typer.confirm(f"delete the demo machine, its disk and {machine.address}?"):
         raise typer.Abort
     if machine.state == "running":
