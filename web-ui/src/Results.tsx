@@ -1,18 +1,17 @@
 import { useEffect, useId, useState } from "react";
 import { fr } from "@codegouvfr/react-dsfr";
 import { Alert } from "@codegouvfr/react-dsfr/Alert";
-import { Badge } from "@codegouvfr/react-dsfr/Badge";
 import { Button } from "@codegouvfr/react-dsfr/Button";
 import { CallOut } from "@codegouvfr/react-dsfr/CallOut";
 import { Tag } from "@codegouvfr/react-dsfr/Tag";
 import { ApiError, apiPatient, type Card as CardData, type Position, type SearchResponse } from "./api";
 import { useAgent } from "./agent";
 import { AgentRun } from "./AgentRun";
-import { DEEP_GOAL, LEVELS } from "./content";
+import { DEEP_GOAL } from "./content";
 import { cut, devicePosition, SEND_SIDE } from "./photo";
 import { QuestionCard } from "./Question";
 import { describe, type Query } from "./query";
-import { LevelLegend, ResultGrid } from "./ResultCards";
+import { ResultGrid } from "./ResultCards";
 
 type Props = {
   query: Query;
@@ -25,13 +24,11 @@ type Props = {
 };
 
 /** What the model says it found, as the head of its cards. */
-const FOUND: Record<string, { head: string; badge: string; severity: "success" | "info" | "warning"; icon: string }> = {
-  exact: { head: "Ce que le modèle a trouvé", badge: "Trouvé", severity: "success", icon: "fr-icon-success-line" },
-  close: { head: "Les plus proches dans les collections", badge: "Pistes proches", severity: "info", icon: "ri-flag-line" },
-  none: { head: "Rien ne correspond vraiment. Les moins éloignés", badge: "Pas trouvé", severity: "warning", icon: "fr-icon-question-line" },
+const FOUND: Record<string, { head: string; severity: "success" | "info" | "warning"; icon: string }> = {
+  exact: { head: "Ce que le modèle a trouvé", severity: "success", icon: "fr-icon-success-line" },
+  close: { head: "Les plus proches dans les collections", severity: "info", icon: "ri-flag-line" },
+  none: { head: "Rien ne correspond vraiment. Les moins éloignés", severity: "warning", icon: "fr-icon-question-line" },
 };
-
-const TYPE_LABELS: Record<string, string> = { building: "Bâtiment", object: "Objet" };
 
 async function positionFor(query: Query): Promise<Position | null> {
   if (query.photo?.position && query.photoPosition) return query.photo.position;
@@ -47,8 +44,7 @@ function useShownPhoto(query: Query): string | null {
   return url;
 }
 
-function QuerySummary({ query, badge, onEdit, onRefine }: { query: Query; badge: string | null; onEdit: () => void; onRefine: Props["onRefine"] }) {
-  const deep = query.level === 1;
+function QuerySummary({ query, onEdit, onRefine }: { query: Query; onEdit: () => void; onRefine: Props["onRefine"] }) {
   const crop = query.crop;
   return (
     <div className="mr-query">
@@ -62,20 +58,6 @@ function QuerySummary({ query, badge, onEdit, onRefine }: { query: Query; badge:
         </div>
       )}
       <div className="mr-query-meta">
-        <ul className="fr-badges-group fr-mb-1w">
-          <li>
-            <Badge small noIcon severity={deep ? "info" : "success"}>
-              {LEVELS[query.level].name}
-            </Badge>
-          </li>
-          {badge && (
-            <li>
-              <Badge small noIcon>
-                {badge}
-              </Badge>
-            </li>
-          )}
-        </ul>
         <ul className="fr-tags-group">
           {describe(query).map((p) => (
             <li key={p.label}>
@@ -134,10 +116,9 @@ function Quick({ query, deepEnabled, onDeeper, photo, onEdit, onRefine }: Props 
   }, []);
 
   const cards: CardData[] = response?.cards ?? [];
-  const badge = response?.guessed_type ? (TYPE_LABELS[response.guessed_type] ?? response.guessed_type) : null;
   return (
     <>
-      <QuerySummary query={query} badge={badge} onEdit={onEdit} onRefine={onRefine} />
+      <QuerySummary query={query} onEdit={onEdit} onRefine={onRefine} />
       {!response && !error && (
         <div className="mr-wait" role="status">
           <span className="mr-spinner" aria-hidden="true" />
@@ -166,9 +147,8 @@ function Quick({ query, deepEnabled, onDeeper, photo, onEdit, onRefine }: Props 
             <>
               <div className="mr-results-head">
                 <h2 className="fr-h5 fr-mb-0">{`${cards.length} notices, de la plus proche à la moins proche`}</h2>
-                <LevelLegend />
               </div>
-              <ResultGrid cards={cards} picked={false} featureFirst={false} photo={photo} />
+              <ResultGrid cards={cards} featureFirst={false} photo={photo} />
             </>
           ) : (
             <Alert severity="info" small description="Aucune notice ne correspond avec ces filtres. Essayez d’en retirer." />
@@ -228,12 +208,12 @@ function Deep({ query, photo, onEdit, onRefine }: Props & { photo: string | null
     };
   });
   const found = state.found;
-  const head = FOUND[found?.found ?? ""] ?? { head: "Ce que le modèle propose", badge: "Pistes", severity: "info" as const, icon: "ri-flag-line" };
+  const head = FOUND[found?.found ?? ""] ?? { head: "Ce que le modèle propose", severity: "info" as const, icon: "ri-flag-line" };
   const done = !state.working && !state.pending;
 
   return (
     <>
-      <QuerySummary query={query} badge={null} onEdit={onEdit} onRefine={onRefine} />
+      <QuerySummary query={query} onEdit={onEdit} onRefine={onRefine} />
       <AgentRun
         state={state}
         photo={photo}
@@ -263,17 +243,12 @@ function Deep({ query, photo, onEdit, onRefine }: Props & { photo: string | null
               <span className={fr.cx(head.icon as never)} />
             </span>
             <div>
-              <p className="mr-verdict-eyebrow">
-                <Badge small noIcon severity={head.severity}>
-                  {head.badge}
-                </Badge>
-              </p>
               <h2 className="mr-verdict-head">{head.head}</h2>
               {found.summary && <p className="mr-verdict-text">{found.summary}</p>}
             </div>
           </div>
           {found.cards.length > 0 ? (
-            <ResultGrid cards={found.cards} picked featureFirst={found.found === "exact"} photo={photo} />
+            <ResultGrid cards={found.cards} featureFirst={found.found === "exact"} photo={photo} />
           ) : (
             <Alert severity="info" small description="Le modèle n’a rien retenu. Essayez la recherche rapide, ou dites-en plus ci-dessous." />
           )}

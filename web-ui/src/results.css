@@ -729,9 +729,6 @@
 .mr-verdict-icon--success { background: var(--background-contrast-success); color: var(--text-default-success); }
 .mr-verdict-icon--info { background: var(--background-contrast-info); color: var(--text-default-info); }
 .mr-verdict-icon--warning { background: var(--background-contrast-yellow-tournesol); color: var(--text-title-grey); }
-.mr-verdict-eyebrow {
-  margin: 0 0 0.25rem;
-}
 .mr-verdict-head {
   margin: 0;
   font-size: 1.375rem;
@@ -754,52 +751,6 @@
   gap: 0.5rem 1.5rem;
   margin-bottom: 1.25rem;
 }
-.mr-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  color: var(--text-mention-grey);
-  font-size: 0.75rem;
-}
-.mr-legend li {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0;
-}
-.mr-level {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.125rem 0.5rem 0.125rem 0.375rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  line-height: 1.25rem;
-  white-space: nowrap;
-}
-.mr-level-dots {
-  display: inline-flex;
-  gap: 2px;
-}
-.mr-level-dots i {
-  width: 0.375rem;
-  height: 0.875rem;
-  border-radius: 2px;
-  background: currentColor;
-  opacity: 0.22;
-}
-.mr-level-dots i.is-on {
-  opacity: 1;
-}
-.mr-level--tres-proche { background: var(--background-contrast-success); color: var(--text-default-success); }
-.mr-level--proche { background: var(--background-contrast-info); color: var(--text-default-info); }
-.mr-level--ressemblance { background: var(--background-contrast-grey); color: var(--text-mention-grey); }
-.mr-level--choix { background: var(--background-alt-blue-france); color: var(--text-action-high-blue-france); }
-
 .mr-results-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
@@ -880,21 +831,6 @@
   color: var(--text-mention-grey);
   font-size: 0.875rem;
   text-align: center;
-}
-.mr-ribbon {
-  position: absolute;
-  top: 0.625rem;
-  left: 0.625rem;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.125rem 0.625rem;
-  border-radius: 999px;
-  background: var(--background-action-high-success);
-  color: var(--text-inverted-success);
-  font-size: 0.75rem;
-  font-weight: 700;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
 }
 .mr-count-photos {
   position: absolute;
