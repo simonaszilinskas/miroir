@@ -26,6 +26,10 @@ and fusion are unchanged.
 | `crops_whole.json` | each piece's name and first crop row; the whole rows' scales are in |
 | `crops_whole_scale.npy` | float32 (crops,) |
 | `crops.json` | `CropRule` |
+| `crops_whole4/<piece>.npy` | uint8 (crops of the piece, 4,224): the whole vectors in 4 bits |
+
+A bundle with a form (`miroir.web.vector_index`) picks from an index and reads `crops_whole4`,
+half the size of int8 and as good: each row is renormalised as it is read, so it needs no scale.
 """
 
 from __future__ import annotations
@@ -53,6 +57,7 @@ SCALE_FILE = "crops_scale.npy"
 ROW_FILE = "crops_row_file.npy"
 PROJECTION_FILE = "crops_projection.npz"
 WHOLE_DIR = "crops_whole"
+PACKED_DIR = "crops_whole4"
 WHOLE_INDEX_FILE = "crops_whole.json"
 WHOLE_SCALE_FILE = "crops_whole_scale.npy"
 RULE_FILE = "crops.json"
@@ -60,6 +65,10 @@ RULE_FILE = "crops.json"
 BLOCK_ROWS = 1 << 20
 #: Reads of whole crop vectors at once.
 READERS = 64
+#: Bits and steps of a number of a packed row: -7 to 7, with 0 a stored 8.
+PACKED_BITS = 4
+PACKED_LEVELS = 7
+PACKED_ZERO = 8
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +113,24 @@ class NumpyCrops:
         return np.sort(every[np.argpartition(-scores, keep - 1)[:keep]])
 
 
+def pack_rows(rows: NDArray[np.int8]) -> NDArray[np.uint8]:
+    """int8 rows in 4 bits a number, in equal steps up to each row's largest number, two
+    numbers a byte. Rows of an even width."""
+    block = rows.astype(np.float32)
+    step = np.abs(block).max(axis=1, keepdims=True) / PACKED_LEVELS
+    step[step == 0] = 1.0
+    numbers = (np.rint(block / step) + PACKED_ZERO).astype(np.uint8)
+    return (numbers[:, ::2] | (numbers[:, 1::2] << PACKED_BITS)).astype(np.uint8)
+
+
+def unpack_rows(packed: NDArray[np.uint8]) -> NDArray[np.int8]:
+    """`pack_rows` undone: numbers from -7 to 7, on no scale."""
+    out = np.empty((packed.shape[0], packed.shape[1] * 2), dtype=np.int8)
+    out[:, ::2] = (packed & 0x0F).astype(np.int8) - PACKED_ZERO
+    out[:, 1::2] = (packed >> PACKED_BITS).astype(np.int8) - PACKED_ZERO
+    return out
+
+
 @dataclass(frozen=True, slots=True)
 class _Piece:
     path: Path
@@ -114,8 +141,8 @@ class _Piece:
 
 @dataclass(frozen=True, slots=True)
 class WholeCrops:
-    """The crops' whole vectors in int8, one `.npy` file per piece of the crop job; only the
-    rows a search rescores are read, each run of neighbouring rows in one read, `READERS`
+    """The crops' whole vectors in int8 or 4 bits, one `.npy` file per piece of the crop job;
+    only the rows a search rescores are read, each run of neighbouring rows in one read, `READERS`
     reads at once: a network disk answers each read in about a millisecond, but serves many
     at a time. Each read opens its file and closes it (a process may hold only about 1,000
     files open, and there are 4,096 pieces)."""
@@ -125,6 +152,10 @@ class WholeCrops:
     """First crop row of each piece, in order."""
     names: tuple[str, ...]
     scale: Floats
+    """Each int8 row's scale; empty for packed rows, which take none."""
+    total: int
+    """Crops in all the pieces."""
+    bits: int = 8
     _pieces: dict[int, _Piece] = field(default_factory=dict[int, _Piece])
 
     def _piece(self, k: int) -> _Piece:
@@ -139,14 +170,15 @@ class WholeCrops:
                 )
                 shape, _, dtype = read(head)
                 offset = head.tell()
-            if dtype != np.int8:
-                msg = f"{path}: int8 rows expected, got {dtype}"
+            wanted = np.int8 if self.bits == 8 else np.uint8
+            if dtype != wanted:
+                msg = f"{path}: {wanted.__name__} rows expected, got {dtype}"
                 raise ValueError(msg)
             self._pieces[k] = _Piece(path, offset, int(shape[1]))
         return self._pieces[k]
 
-    def rows(self, rows: Ints) -> NDArray[np.int8]:
-        """These crop rows, in that order."""
+    def rows(self, rows: Ints) -> NDArray[np.generic]:
+        """These crop rows as stored, in that order."""
         order = np.argsort(rows, kind="stable")
         ordered = rows[order]
         pieces = np.searchsorted(self.starts, ordered, side="right") - 1
@@ -157,7 +189,8 @@ class WholeCrops:
         if not len(ordered):
             return np.zeros((0, 0), dtype=np.int8)
         width = self._piece(int(pieces[0])).width
-        out = np.empty((len(ordered), width), dtype=np.int8)
+        kind = np.int8 if self.bits == 8 else np.uint8
+        out = np.empty((len(ordered), width), dtype=kind)
 
         def read(run: tuple[int, int]) -> None:
             at, count = run
@@ -168,7 +201,7 @@ class WholeCrops:
                 data = os.pread(fd, count * width, piece.offset + local * width)
             finally:
                 os.close(fd)
-            out[at : at + count] = np.frombuffer(data, dtype=np.int8).reshape(count, width)
+            out[at : at + count] = np.frombuffer(data, dtype=kind).reshape(count, width)
 
         runs = list(zip(firsts.tolist(), counts.tolist(), strict=True))
         list(bounded_map(read, runs, workers=READERS))
@@ -178,8 +211,14 @@ class WholeCrops:
 
     def cosines(self, query: Floats, rows: Ints) -> Floats:
         """Exact cosines of a unit query with these crop rows (in that order)."""
-        block = self.rows(rows).astype(np.float32)
-        return ((block @ query) * self.scale[rows]).astype(np.float32)
+        stored = self.rows(rows)
+        if self.bits == 8:
+            block = stored.astype(np.float32)
+            return ((block @ query) * self.scale[rows]).astype(np.float32)
+        block = unpack_rows(np.asarray(stored, dtype=np.uint8)).astype(np.float32)
+        norms = np.linalg.norm(block, axis=1)
+        norms[norms == 0] = 1.0
+        return ((block @ query) / norms).astype(np.float32)
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,7 +240,7 @@ class CropIndex:
         rescored, or filtered out."""
         picked = self.store.top_crops(self.short_query(a3_full), self.rule.rescore)
         sims = self.whole.cosines(a3_full, picked)
-        files = len(self.whole.scale) // self.rule.per_file
+        files = self.whole.total // self.rule.per_file
         best = np.full(files, -np.inf, dtype=np.float32)
         np.maximum.at(best, picked // self.rule.per_file, sims)
         has = (self.row_file >= 0) & mask
@@ -232,14 +271,16 @@ def write_whole_index(directory: Path, names: Sequence[str], counts: Sequence[in
     (directory / WHOLE_INDEX_FILE).write_text(json.dumps(pieces) + "\n")
 
 
-def read_whole(directory: Path) -> WholeCrops:
+def read_whole(directory: Path, packed_total: int | None = None) -> WholeCrops:
+    """The bundle's whole vectors: packed when `packed_total` says how many, else in int8."""
     pieces = json.loads((directory / WHOLE_INDEX_FILE).read_text())
-    return WholeCrops(
-        folder=directory / WHOLE_DIR,
-        starts=np.asarray([p["start"] for p in pieces], dtype=np.int64),
-        names=tuple(p["piece"] for p in pieces),
-        scale=np.load(directory / WHOLE_SCALE_FILE).astype(np.float32),
-    )
+    starts = np.asarray([p["start"] for p in pieces], dtype=np.int64)
+    names = tuple(p["piece"] for p in pieces)
+    if packed_total is not None:
+        none = np.zeros(0, dtype=np.float32)
+        return WholeCrops(directory / PACKED_DIR, starts, names, none, packed_total, PACKED_BITS)
+    scale = np.load(directory / WHOLE_SCALE_FILE).astype(np.float32)
+    return WholeCrops(directory / WHOLE_DIR, starts, names, scale, len(scale))
 
 
 def read_projection(directory: Path) -> tuple[Floats, Floats]:
@@ -255,15 +296,17 @@ def read_numpy_crops(directory: Path, *, mmap: bool = False) -> NumpyCrops:
     return NumpyCrops(coords=coords, scale=np.load(directory / SCALE_FILE).astype(np.float32))
 
 
-def read_crops(directory: Path, store: CropStore | None = None) -> CropIndex | None:
+def read_crops(
+    directory: Path, store: CropStore | None = None, packed_total: int | None = None
+) -> CropIndex | None:
     """The bundle's crops, picked by `store` (host memory and the CPU by default); None for
-    a bundle without crops."""
+    a bundle without crops. `packed_total`: `read_whole`."""
     if not has_crops(directory):
         return None
     rule = read_rule(directory)
     mean, components = read_projection(directory)
     row_file = np.load(directory / ROW_FILE).astype(np.int32)
-    whole = read_whole(directory)
+    whole = read_whole(directory, packed_total)
     logger.info(
         "crops: %d axes to pick %d, %d image rows with crops, shortlist %d, weight %.2f",
         components.shape[0],

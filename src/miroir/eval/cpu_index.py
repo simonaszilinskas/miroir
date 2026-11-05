@@ -800,6 +800,10 @@ class HeldWhole:
     bits: int = 8
     """Bits a number keeps: fewer say what a smaller store of whole crops would score."""
 
+    @property
+    def total(self) -> int:
+        return len(self.scale)
+
     def cosines(self, query: Floats, rows: Ints) -> Floats:
         at = np.searchsorted(self.rows, rows)
         if (self.rows[at] != rows).any():
