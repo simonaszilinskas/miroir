@@ -1,0 +1,2779 @@
+{
+ "sample": {
+  "rows": 200380,
+  "share": 0.0888,
+  "seed": 20261012,
+  "note": "all sizes in arm names are for all of POP; on the sample they are that times the share"
+ },
+ "channels": [
+  {
+   "channel": "a7",
+   "factory": "IVF1024,PQ48",
+   "nprobe": 8,
+   "rows": 200380,
+   "bytes": 15161812,
+   "bytes_per_row": 75.7,
+   "train_s": 39.4,
+   "add_s": 4.9,
+   "ms_per_query": 0.11,
+   "threads": 6,
+   "recall@177": 0.5771,
+   "recall@354": 0.5789,
+   "recall@885": 0.5545,
+   "recall@1770": 0.4795
+  },
+  {
+   "channel": "a7",
+   "factory": "IVF1024,PQ48",
+   "nprobe": 32,
+   "rows": 200380,
+   "bytes": 15161812,
+   "bytes_per_row": 75.7,
+   "train_s": 39.4,
+   "add_s": 4.9,
+   "ms_per_query": 0.09,
+   "threads": 6,
+   "recall@177": 0.5881,
+   "recall@354": 0.6001,
+   "recall@885": 0.6185,
+   "recall@1770": 0.6311
+  },
+  {
+   "channel": "a7",
+   "factory": "IVF1024,PQ48",
+   "nprobe": 128,
+   "rows": 200380,
+   "bytes": 15161812,
+   "bytes_per_row": 75.7,
+   "train_s": 39.4,
+   "add_s": 4.9,
+   "ms_per_query": 0.19,
+   "threads": 6,
+   "recall@177": 0.5885,
+   "recall@354": 0.6011,
+   "recall@885": 0.6221,
+   "recall@1770": 0.643
+  },
+  {
+   "channel": "a7",
+   "factory": "IVF1024,PQ96",
+   "nprobe": 8,
+   "rows": 200380,
+   "bytes": 24780052,
+   "bytes_per_row": 123.7,
+   "train_s": 58.0,
+   "add_s": 9.1,
+   "ms_per_query": 0.16,
+   "threads": 6,
+   "recall@177": 0.686,
+   "recall@354": 0.6641,
+   "recall@885": 0.5928,
+   "recall@1770": 0.4836
+  },
+  {
+   "channel": "a7",
+   "factory": "IVF1024,PQ96",
+   "nprobe": 32,
+   "rows": 200380,
+   "bytes": 24780052,
+   "bytes_per_row": 123.7,
+   "train_s": 58.0,
+   "add_s": 9.1,
+   "ms_per_query": 0.99,
+   "threads": 6,
+   "recall@177": 0.7228,
+   "recall@354": 0.7223,
+   "recall@885": 0.7196,
+   "recall@1770": 0.7082
+  },
+  {
+   "channel": "a7",
+   "factory": "IVF1024,PQ96",
+   "nprobe": 128,
+   "rows": 200380,
+   "bytes": 24780052,
+   "bytes_per_row": 123.7,
+   "train_s": 58.0,
+   "add_s": 9.1,
+   "ms_per_query": 2.1,
+   "threads": 6,
+   "recall@177": 0.7266,
+   "recall@354": 0.729,
+   "recall@885": 0.7361,
+   "recall@1770": 0.7449
+  },
+  {
+   "channel": "a3-1024",
+   "factory": "IVF1024,PQ64",
+   "nprobe": 8,
+   "rows": 200380,
+   "bytes": 19678612,
+   "bytes_per_row": 98.2,
+   "train_s": 46.9,
+   "add_s": 7.1,
+   "ms_per_query": 0.05,
+   "threads": 6,
+   "recall@177": 0.3921,
+   "recall@354": 0.3884,
+   "recall@885": 0.3537,
+   "recall@1770": 0.3144
+  },
+  {
+   "channel": "a3-1024",
+   "factory": "IVF1024,PQ64",
+   "nprobe": 32,
+   "rows": 200380,
+   "bytes": 19678612,
+   "bytes_per_row": 98.2,
+   "train_s": 46.9,
+   "add_s": 7.1,
+   "ms_per_query": 0.11,
+   "threads": 6,
+   "recall@177": 0.4147,
+   "recall@354": 0.4162,
+   "recall@885": 0.3959,
+   "recall@1770": 0.383
+  },
+  {
+   "channel": "a3-1024",
+   "factory": "IVF1024,PQ64",
+   "nprobe": 128,
+   "rows": 200380,
+   "bytes": 19678612,
+   "bytes_per_row": 98.2,
+   "train_s": 46.9,
+   "add_s": 7.1,
+   "ms_per_query": 0.25,
+   "threads": 6,
+   "recall@177": 0.4217,
+   "recall@354": 0.4255,
+   "recall@885": 0.4105,
+   "recall@1770": 0.4051
+  },
+  {
+   "channel": "a3-1024",
+   "factory": "IVF1024,PQ128",
+   "nprobe": 8,
+   "rows": 200380,
+   "bytes": 32502932,
+   "bytes_per_row": 162.2,
+   "train_s": 65.9,
+   "add_s": 8.0,
+   "ms_per_query": 0.08,
+   "threads": 6,
+   "recall@177": 0.482,
+   "recall@354": 0.4566,
+   "recall@885": 0.3899,
+   "recall@1770": 0.3235
+  },
+  {
+   "channel": "a3-1024",
+   "factory": "IVF1024,PQ128",
+   "nprobe": 32,
+   "rows": 200380,
+   "bytes": 32502932,
+   "bytes_per_row": 162.2,
+   "train_s": 65.9,
+   "add_s": 8.0,
+   "ms_per_query": 0.18,
+   "threads": 6,
+   "recall@177": 0.5322,
+   "recall@354": 0.516,
+   "recall@885": 0.4751,
+   "recall@1770": 0.4431
+  },
+  {
+   "channel": "a3-1024",
+   "factory": "IVF1024,PQ128",
+   "nprobe": 128,
+   "rows": 200380,
+   "bytes": 32502932,
+   "bytes_per_row": 162.2,
+   "train_s": 65.9,
+   "add_s": 8.0,
+   "ms_per_query": 0.48,
+   "threads": 6,
+   "recall@177": 0.5544,
+   "recall@354": 0.5426,
+   "recall@885": 0.5132,
+   "recall@1770": 0.4949
+  },
+  {
+   "channel": "a3-256",
+   "factory": "IVF1024,PQ32",
+   "nprobe": 8,
+   "rows": 200380,
+   "bytes": 9334292,
+   "bytes_per_row": 46.6,
+   "train_s": 17.1,
+   "add_s": 1.6,
+   "ms_per_query": 0.04,
+   "threads": 6,
+   "recall@177": 0.5015,
+   "recall@354": 0.4892,
+   "recall@885": 0.4326,
+   "recall@1770": 0.3569
+  },
+  {
+   "channel": "a3-256",
+   "factory": "IVF1024,PQ32",
+   "nprobe": 32,
+   "rows": 200380,
+   "bytes": 9334292,
+   "bytes_per_row": 46.6,
+   "train_s": 17.1,
+   "add_s": 1.6,
+   "ms_per_query": 0.07,
+   "threads": 6,
+   "recall@177": 0.5488,
+   "recall@354": 0.5502,
+   "recall@885": 0.5362,
+   "recall@1770": 0.5157
+  },
+  {
+   "channel": "a3-256",
+   "factory": "IVF1024,PQ32",
+   "nprobe": 128,
+   "rows": 200380,
+   "bytes": 9334292,
+   "bytes_per_row": 46.6,
+   "train_s": 17.1,
+   "add_s": 1.6,
+   "ms_per_query": 0.13,
+   "threads": 6,
+   "recall@177": 0.565,
+   "recall@354": 0.5716,
+   "recall@885": 0.5702,
+   "recall@1770": 0.5675
+  },
+  {
+   "channel": "a3-256",
+   "factory": "IVF1024,PQ64",
+   "nprobe": 8,
+   "rows": 200380,
+   "bytes": 15746452,
+   "bytes_per_row": 78.6,
+   "train_s": 31.8,
+   "add_s": 2.1,
+   "ms_per_query": 0.05,
+   "threads": 6,
+   "recall@177": 0.6048,
+   "recall@354": 0.5645,
+   "recall@885": 0.4601,
+   "recall@1770": 0.3595
+  },
+  {
+   "channel": "a3-256",
+   "factory": "IVF1024,PQ64",
+   "nprobe": 32,
+   "rows": 200380,
+   "bytes": 15746452,
+   "bytes_per_row": 78.6,
+   "train_s": 31.8,
+   "add_s": 2.1,
+   "ms_per_query": 0.09,
+   "threads": 6,
+   "recall@177": 0.7084,
+   "recall@354": 0.6941,
+   "recall@885": 0.6528,
+   "recall@1770": 0.5969
+  },
+  {
+   "channel": "a3-256",
+   "factory": "IVF1024,PQ64",
+   "nprobe": 128,
+   "rows": 200380,
+   "bytes": 15746452,
+   "bytes_per_row": 78.6,
+   "train_s": 31.8,
+   "add_s": 2.1,
+   "ms_per_query": 0.22,
+   "threads": 6,
+   "recall@177": 0.7523,
+   "recall@354": 0.7508,
+   "recall@885": 0.7403,
+   "recall@1770": 0.7231
+  },
+  {
+   "channel": "crops",
+   "factory": "IVF1024,PQ16",
+   "nprobe": 8,
+   "rows": 1778310,
+   "bytes": 43343172,
+   "bytes_per_row": 24.4,
+   "train_s": 10.6,
+   "add_s": 7.8,
+   "ms_per_query": 0.04,
+   "threads": 6,
+   "recall@44": 0.4027,
+   "recall@88": 0.4146,
+   "recall@177": 0.4296,
+   "recall@442": 0.4499,
+   "recall@885": 0.4583
+  },
+  {
+   "channel": "crops",
+   "factory": "IVF1024,PQ16",
+   "nprobe": 32,
+   "rows": 1778310,
+   "bytes": 43343172,
+   "bytes_per_row": 24.4,
+   "train_s": 10.6,
+   "add_s": 7.8,
+   "ms_per_query": 0.08,
+   "threads": 6,
+   "recall@44": 0.4297,
+   "recall@88": 0.4438,
+   "recall@177": 0.4613,
+   "recall@442": 0.4884,
+   "recall@885": 0.5057
+  },
+  {
+   "channel": "crops",
+   "factory": "IVF1024,PQ16",
+   "nprobe": 128,
+   "rows": 1778310,
+   "bytes": 43343172,
+   "bytes_per_row": 24.4,
+   "train_s": 10.6,
+   "add_s": 7.8,
+   "ms_per_query": 0.23,
+   "threads": 6,
+   "recall@44": 0.4371,
+   "recall@88": 0.4514,
+   "recall@177": 0.4702,
+   "recall@442": 0.4998,
+   "recall@885": 0.5203
+  },
+  {
+   "channel": "crops",
+   "factory": "IVF1024,PQ32",
+   "nprobe": 8,
+   "rows": 1778310,
+   "bytes": 71796132,
+   "bytes_per_row": 40.4,
+   "train_s": 16.2,
+   "add_s": 9.9,
+   "ms_per_query": 0.07,
+   "threads": 6,
+   "recall@44": 0.5918,
+   "recall@88": 0.5921,
+   "recall@177": 0.5938,
+   "recall@442": 0.5898,
+   "recall@885": 0.5775
+  },
+  {
+   "channel": "crops",
+   "factory": "IVF1024,PQ32",
+   "nprobe": 32,
+   "rows": 1778310,
+   "bytes": 71796132,
+   "bytes_per_row": 40.4,
+   "train_s": 16.2,
+   "add_s": 9.9,
+   "ms_per_query": 0.13,
+   "threads": 6,
+   "recall@44": 0.6529,
+   "recall@88": 0.6591,
+   "recall@177": 0.6689,
+   "recall@442": 0.6795,
+   "recall@885": 0.683
+  },
+  {
+   "channel": "crops",
+   "factory": "IVF1024,PQ32",
+   "nprobe": 128,
+   "rows": 1778310,
+   "bytes": 71796132,
+   "bytes_per_row": 40.4,
+   "train_s": 16.2,
+   "add_s": 9.9,
+   "ms_per_query": 0.4,
+   "threads": 6,
+   "recall@44": 0.673,
+   "recall@88": 0.6821,
+   "recall@177": 0.6951,
+   "recall@442": 0.7121,
+   "recall@885": 0.7229
+  }
+ ],
+ "arms": {
+  "exact": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.8,
+    "hit@1 base": 67.8,
+    "hit@10": 78.9,
+    "hit@10 base": 78.9,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 64.3,
+    "hit@1 base": 64.3,
+    "hit@10": 74.0,
+    "hit@10 base": 74.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 87.3,
+    "hit@1 base": 87.3,
+    "hit@10": 95.5,
+    "hit@10 base": 95.5,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 69.7,
+    "hit@1 base": 69.7,
+    "hit@10": 88.9,
+    "hit@10 base": 88.9,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 44.3,
+    "hit@1 base": 44.3,
+    "hit@10": 63.1,
+    "hit@10 base": 63.1,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "exact, crops off": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 55.6,
+    "hit@1 base": 67.8,
+    "hit@10": 68.3,
+    "hit@10 base": 78.9,
+    "first lost": 23.0,
+    "first gained": 1.0,
+    "top 10 lost": 22.0,
+    "top 10 gained": 3.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 63.2,
+    "hit@1 base": 64.3,
+    "hit@10": 71.7,
+    "hit@10 base": 74.0,
+    "first lost": 12.0,
+    "first gained": 6.0,
+    "top 10 lost": 17.0,
+    "top 10 gained": 5.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 94.8,
+    "hit@10 base": 95.5,
+    "first lost": 4.0,
+    "first gained": 3.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 65.7,
+    "hit@1 base": 69.7,
+    "hit@10": 85.9,
+    "hit@10 base": 88.9,
+    "first lost": 6.0,
+    "first gained": 2.0,
+    "top 10 lost": 4.0,
+    "top 10 gained": 1.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 43.3,
+    "hit@1 base": 44.3,
+    "hit@10": 62.9,
+    "hit@10 base": 63.1,
+    "first lost": 7.0,
+    "first gained": 2.0,
+    "top 10 lost": 6.0,
+    "top 10 gained": 5.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "index, 2000": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 65.6,
+    "hit@1 base": 67.8,
+    "hit@10": 77.2,
+    "hit@10 base": 78.9,
+    "first lost": 4.0,
+    "first gained": 0.0,
+    "top 10 lost": 3.0,
+    "top 10 gained": 0.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 63.2,
+    "hit@1 base": 64.3,
+    "hit@10": 72.1,
+    "hit@10 base": 74.0,
+    "first lost": 11.0,
+    "first gained": 5.0,
+    "top 10 lost": 14.0,
+    "top 10 gained": 4.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 94.5,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 1.0,
+    "top 10 lost": 3.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 68.7,
+    "hit@1 base": 69.7,
+    "hit@10": 84.8,
+    "hit@10 base": 88.9,
+    "first lost": 3.0,
+    "first gained": 2.0,
+    "top 10 lost": 4.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 44.3,
+    "hit@1 base": 44.3,
+    "hit@10": 63.7,
+    "hit@10 base": 63.1,
+    "first lost": 1.0,
+    "first gained": 1.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 4.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "index, 4000": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.2,
+    "hit@1 base": 67.8,
+    "hit@10": 76.7,
+    "hit@10 base": 78.9,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 4.0,
+    "top 10 gained": 0.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 63.4,
+    "hit@1 base": 64.3,
+    "hit@10": 71.7,
+    "hit@10 base": 74.0,
+    "first lost": 9.0,
+    "first gained": 4.0,
+    "top 10 lost": 14.0,
+    "top 10 gained": 2.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 94.8,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 1.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 68.7,
+    "hit@1 base": 69.7,
+    "hit@10": 86.9,
+    "hit@10 base": 88.9,
+    "first lost": 3.0,
+    "first gained": 2.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 43.9,
+    "hit@1 base": 44.3,
+    "hit@10": 63.3,
+    "hit@10 base": 63.1,
+    "first lost": 2.0,
+    "first gained": 0.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 3.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "index, 10000": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.2,
+    "hit@1 base": 67.8,
+    "hit@10": 76.1,
+    "hit@10 base": 78.9,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 5.0,
+    "top 10 gained": 0.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 63.2,
+    "hit@1 base": 64.3,
+    "hit@10": 71.9,
+    "hit@10 base": 74.0,
+    "first lost": 10.0,
+    "first gained": 4.0,
+    "top 10 lost": 13.0,
+    "top 10 gained": 2.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 95.2,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 1.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 66.7,
+    "hit@1 base": 69.7,
+    "hit@10": 86.9,
+    "hit@10 base": 88.9,
+    "first lost": 4.0,
+    "first gained": 1.0,
+    "top 10 lost": 3.0,
+    "top 10 gained": 1.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 44.1,
+    "hit@1 base": 44.3,
+    "hit@10": 63.1,
+    "hit@10 base": 63.1,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 1.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "index, 4000, no probes": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.2,
+    "hit@1 base": 67.8,
+    "hit@10": 77.2,
+    "hit@10 base": 78.9,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 4.0,
+    "top 10 gained": 1.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 63.2,
+    "hit@1 base": 64.3,
+    "hit@10": 71.7,
+    "hit@10 base": 74.0,
+    "first lost": 10.0,
+    "first gained": 4.0,
+    "top 10 lost": 14.0,
+    "top 10 gained": 2.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 94.8,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 1.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 68.7,
+    "hit@1 base": 69.7,
+    "hit@10": 86.9,
+    "hit@10 base": 88.9,
+    "first lost": 3.0,
+    "first gained": 2.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 43.7,
+    "hit@1 base": 44.3,
+    "hit@10": 63.3,
+    "hit@10 base": 63.1,
+    "first lost": 3.0,
+    "first gained": 0.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 3.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "index, 10000, crops PQ16": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 66.7,
+    "hit@1 base": 67.8,
+    "hit@10": 77.2,
+    "hit@10 base": 78.9,
+    "first lost": 3.0,
+    "first gained": 1.0,
+    "top 10 lost": 6.0,
+    "top 10 gained": 3.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 63.2,
+    "hit@1 base": 64.3,
+    "hit@10": 72.3,
+    "hit@10 base": 74.0,
+    "first lost": 9.0,
+    "first gained": 3.0,
+    "top 10 lost": 12.0,
+    "top 10 gained": 3.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 87.3,
+    "hit@1 base": 87.3,
+    "hit@10": 95.2,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 2.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 66.7,
+    "hit@1 base": 69.7,
+    "hit@10": 86.9,
+    "hit@10 base": 88.9,
+    "first lost": 4.0,
+    "first gained": 1.0,
+    "top 10 lost": 3.0,
+    "top 10 gained": 1.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 44.1,
+    "hit@1 base": 44.3,
+    "hit@10": 63.3,
+    "hit@10 base": 63.1,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 2.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "A7 scan, rest index, 4000": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.2,
+    "hit@1 base": 67.8,
+    "hit@10": 78.3,
+    "hit@10 base": 78.9,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 0.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 63.2,
+    "hit@1 base": 64.3,
+    "hit@10": 71.7,
+    "hit@10 base": 74.0,
+    "first lost": 10.0,
+    "first gained": 4.0,
+    "top 10 lost": 14.0,
+    "top 10 gained": 2.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 94.8,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 1.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 67.7,
+    "hit@1 base": 69.7,
+    "hit@10": 85.9,
+    "hit@10 base": 88.9,
+    "first lost": 2.0,
+    "first gained": 0.0,
+    "top 10 lost": 3.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 44.3,
+    "hit@1 base": 44.3,
+    "hit@10": 63.3,
+    "hit@10 base": 63.1,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 2.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "index, 10000, 1000 crops rescored": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.2,
+    "hit@1 base": 67.8,
+    "hit@10": 77.2,
+    "hit@10 base": 78.9,
+    "first lost": 3.0,
+    "first gained": 2.0,
+    "top 10 lost": 3.0,
+    "top 10 gained": 0.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 62.6,
+    "hit@1 base": 64.3,
+    "hit@10": 72.1,
+    "hit@10 base": 74.0,
+    "first lost": 11.0,
+    "first gained": 2.0,
+    "top 10 lost": 13.0,
+    "top 10 gained": 3.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.3,
+    "hit@1 base": 87.3,
+    "hit@10": 95.2,
+    "hit@10 base": 95.5,
+    "first lost": 5.0,
+    "first gained": 2.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 66.7,
+    "hit@1 base": 69.7,
+    "hit@10": 87.9,
+    "hit@10 base": 88.9,
+    "first lost": 4.0,
+    "first gained": 1.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 1.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 44.1,
+    "hit@1 base": 44.3,
+    "hit@10": 63.1,
+    "hit@10 base": 63.1,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 2.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "index, 10000, 10000 crops rescored": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.2,
+    "hit@1 base": 67.8,
+    "hit@10": 77.2,
+    "hit@10 base": 78.9,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 5.0,
+    "top 10 gained": 2.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 62.8,
+    "hit@1 base": 64.3,
+    "hit@10": 71.9,
+    "hit@10 base": 74.0,
+    "first lost": 11.0,
+    "first gained": 3.0,
+    "top 10 lost": 14.0,
+    "top 10 gained": 3.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 95.2,
+    "hit@10 base": 95.5,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 66.7,
+    "hit@1 base": 69.7,
+    "hit@10": 86.9,
+    "hit@10 base": 88.9,
+    "first lost": 4.0,
+    "first gained": 1.0,
+    "top 10 lost": 3.0,
+    "top 10 gained": 1.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 43.9,
+    "hit@1 base": 44.3,
+    "hit@10": 63.1,
+    "hit@10 base": 63.1,
+    "first lost": 2.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 1.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "index, 10000, whole crops 4 bits": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 66.7,
+    "hit@1 base": 67.8,
+    "hit@10": 76.1,
+    "hit@10 base": 78.9,
+    "first lost": 2.0,
+    "first gained": 0.0,
+    "top 10 lost": 5.0,
+    "top 10 gained": 0.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 63.2,
+    "hit@1 base": 64.3,
+    "hit@10": 72.3,
+    "hit@10 base": 74.0,
+    "first lost": 10.0,
+    "first gained": 4.0,
+    "top 10 lost": 12.0,
+    "top 10 gained": 3.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 95.2,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 1.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 67.7,
+    "hit@1 base": 69.7,
+    "hit@10": 87.9,
+    "hit@10 base": 88.9,
+    "first lost": 4.0,
+    "first gained": 2.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 1.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 44.1,
+    "hit@1 base": 44.3,
+    "hit@10": 63.5,
+    "hit@10 base": 63.1,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 3.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "index, 10000, whole crops 2 bits": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 56.7,
+    "hit@1 base": 67.8,
+    "hit@10": 68.3,
+    "hit@10 base": 78.9,
+    "first lost": 21.0,
+    "first gained": 1.0,
+    "top 10 lost": 21.0,
+    "top 10 gained": 2.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 62.4,
+    "hit@1 base": 64.3,
+    "hit@10": 70.0,
+    "hit@10 base": 74.0,
+    "first lost": 16.0,
+    "first gained": 6.0,
+    "top 10 lost": 26.0,
+    "top 10 gained": 5.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 95.9,
+    "hit@10 base": 95.5,
+    "first lost": 5.0,
+    "first gained": 4.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 2.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 66.7,
+    "hit@1 base": 69.7,
+    "hit@10": 85.9,
+    "hit@10 base": 88.9,
+    "first lost": 7.0,
+    "first gained": 4.0,
+    "top 10 lost": 4.0,
+    "top 10 gained": 1.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 43.3,
+    "hit@1 base": 44.3,
+    "hit@10": 62.4,
+    "hit@10 base": 63.1,
+    "first lost": 7.0,
+    "first gained": 2.0,
+    "top 10 lost": 7.0,
+    "top 10 gained": 4.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "index, 10000, whole crops 1 bit": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 62.8,
+    "hit@1 base": 67.8,
+    "hit@10": 77.2,
+    "hit@10 base": 78.9,
+    "first lost": 10.0,
+    "first gained": 1.0,
+    "top 10 lost": 5.0,
+    "top 10 gained": 2.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 63.0,
+    "hit@1 base": 64.3,
+    "hit@10": 71.3,
+    "hit@10 base": 74.0,
+    "first lost": 13.0,
+    "first gained": 6.0,
+    "top 10 lost": 18.0,
+    "top 10 gained": 4.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 87.6,
+    "hit@1 base": 87.3,
+    "hit@10": 95.9,
+    "hit@10 base": 95.5,
+    "first lost": 3.0,
+    "first gained": 4.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 2.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 66.7,
+    "hit@1 base": 69.7,
+    "hit@10": 86.9,
+    "hit@10 base": 88.9,
+    "first lost": 7.0,
+    "first gained": 4.0,
+    "top 10 lost": 3.0,
+    "top 10 gained": 1.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 43.7,
+    "hit@1 base": 44.3,
+    "hit@10": 63.3,
+    "hit@10 base": 63.1,
+    "first lost": 5.0,
+    "first gained": 2.0,
+    "top 10 lost": 3.0,
+    "top 10 gained": 4.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "exact, A7 alone": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 40.0,
+    "hit@1 base": 67.8,
+    "hit@10": 52.8,
+    "hit@10 base": 78.9,
+    "first lost": 54.0,
+    "first gained": 4.0,
+    "top 10 lost": 50.0,
+    "top 10 gained": 3.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 54.3,
+    "hit@1 base": 55.1,
+    "hit@10": 69.6,
+    "hit@10 base": 70.3,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 32.4,
+    "hit@1 base": 64.3,
+    "hit@10": 49.0,
+    "hit@10 base": 74.0,
+    "first lost": 167.0,
+    "first gained": 2.0,
+    "top 10 lost": 132.0,
+    "top 10 gained": 3.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 83.8,
+    "hit@1 base": 87.3,
+    "hit@10": 93.8,
+    "hit@10 base": 95.5,
+    "first lost": 26.0,
+    "first gained": 16.0,
+    "top 10 lost": 10.0,
+    "top 10 gained": 5.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 62.6,
+    "hit@1 base": 69.7,
+    "hit@10": 82.8,
+    "hit@10 base": 88.9,
+    "first lost": 13.0,
+    "first gained": 6.0,
+    "top 10 lost": 10.0,
+    "top 10 gained": 4.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 31.8,
+    "hit@1 base": 44.3,
+    "hit@10": 45.9,
+    "hit@10 base": 63.1,
+    "first lost": 69.0,
+    "first gained": 8.0,
+    "top 10 lost": 92.0,
+    "top 10 gained": 8.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 86.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "exact, MegaLoc alone": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 70.6,
+    "hit@1 base": 67.8,
+    "hit@10": 80.6,
+    "hit@10 base": 78.9,
+    "first lost": 3.0,
+    "first gained": 8.0,
+    "top 10 lost": 3.0,
+    "top 10 gained": 6.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 29.0,
+    "hit@1 base": 55.1,
+    "hit@10": 44.2,
+    "hit@10 base": 70.3,
+    "first lost": 38.0,
+    "first gained": 2.0,
+    "top 10 lost": 38.0,
+    "top 10 gained": 2.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 64.0,
+    "hit@1 base": 64.3,
+    "hit@10": 73.8,
+    "hit@10 base": 74.0,
+    "first lost": 5.0,
+    "first gained": 3.0,
+    "top 10 lost": 4.0,
+    "top 10 gained": 3.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 85.2,
+    "hit@1 base": 87.3,
+    "hit@10": 92.4,
+    "hit@10 base": 95.5,
+    "first lost": 7.0,
+    "first gained": 1.0,
+    "top 10 lost": 10.0,
+    "top 10 gained": 1.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 69.7,
+    "hit@1 base": 69.7,
+    "hit@10": 88.9,
+    "hit@10 base": 88.9,
+    "first lost": 2.0,
+    "first gained": 2.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 1.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 44.3,
+    "hit@1 base": 44.3,
+    "hit@10": 63.3,
+    "hit@10 base": 63.1,
+    "first lost": 4.0,
+    "first gained": 4.0,
+    "top 10 lost": 6.0,
+    "top 10 gained": 7.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 66.7,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "only crops by index PQ32": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.2,
+    "hit@1 base": 67.8,
+    "hit@10": 78.3,
+    "hit@10 base": 78.9,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 0.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 64.3,
+    "hit@1 base": 64.3,
+    "hit@10": 73.6,
+    "hit@10 base": 74.0,
+    "first lost": 4.0,
+    "first gained": 4.0,
+    "top 10 lost": 4.0,
+    "top 10 gained": 2.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 94.8,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 1.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 67.7,
+    "hit@1 base": 69.7,
+    "hit@10": 85.9,
+    "hit@10 base": 88.9,
+    "first lost": 2.0,
+    "first gained": 0.0,
+    "top 10 lost": 3.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 44.3,
+    "hit@1 base": 44.3,
+    "hit@10": 63.3,
+    "hit@10 base": 63.1,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 1.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "only crops by index, 128 lists": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.8,
+    "hit@1 base": 67.8,
+    "hit@10": 78.9,
+    "hit@10 base": 78.9,
+    "first lost": 1.0,
+    "first gained": 1.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 1.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 64.9,
+    "hit@1 base": 64.3,
+    "hit@10": 74.0,
+    "hit@10 base": 74.0,
+    "first lost": 1.0,
+    "first gained": 4.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 1.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 94.8,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 1.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 69.7,
+    "hit@1 base": 69.7,
+    "hit@10": 88.9,
+    "hit@10 base": 88.9,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 44.1,
+    "hit@1 base": 44.3,
+    "hit@10": 63.5,
+    "hit@10 base": 63.1,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 2.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "only A3 by index, 4000": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.8,
+    "hit@1 base": 67.8,
+    "hit@10": 78.9,
+    "hit@10 base": 78.9,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 63.8,
+    "hit@1 base": 64.3,
+    "hit@10": 72.7,
+    "hit@10 base": 74.0,
+    "first lost": 3.0,
+    "first gained": 0.0,
+    "top 10 lost": 8.0,
+    "top 10 gained": 1.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 87.3,
+    "hit@1 base": 87.3,
+    "hit@10": 95.5,
+    "hit@10 base": 95.5,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 69.7,
+    "hit@1 base": 69.7,
+    "hit@10": 88.9,
+    "hit@10 base": 88.9,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 44.1,
+    "hit@1 base": 44.3,
+    "hit@10": 62.9,
+    "hit@10 base": 63.1,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 0.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "A7+A3 by index, 4000": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.8,
+    "hit@1 base": 67.8,
+    "hit@10": 77.2,
+    "hit@10 base": 78.9,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 3.0,
+    "top 10 gained": 0.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 63.6,
+    "hit@1 base": 64.3,
+    "hit@10": 72.5,
+    "hit@10 base": 74.0,
+    "first lost": 5.0,
+    "first gained": 1.0,
+    "top 10 lost": 9.0,
+    "top 10 gained": 1.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 87.3,
+    "hit@1 base": 87.3,
+    "hit@10": 95.5,
+    "hit@10 base": 95.5,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 1.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 69.7,
+    "hit@1 base": 69.7,
+    "hit@10": 88.9,
+    "hit@10 base": 88.9,
+    "first lost": 2.0,
+    "first gained": 2.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 43.9,
+    "hit@1 base": 44.3,
+    "hit@10": 63.1,
+    "hit@10 base": 63.1,
+    "first lost": 2.0,
+    "first gained": 0.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 2.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "only A7 by index, 4000": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.8,
+    "hit@1 base": 67.8,
+    "hit@10": 76.7,
+    "hit@10 base": 78.9,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 4.0,
+    "top 10 gained": 0.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 63.8,
+    "hit@1 base": 64.3,
+    "hit@10": 74.2,
+    "hit@10 base": 74.0,
+    "first lost": 4.0,
+    "first gained": 1.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 2.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 87.3,
+    "hit@1 base": 87.3,
+    "hit@10": 95.5,
+    "hit@10 base": 95.5,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 1.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 70.7,
+    "hit@1 base": 69.7,
+    "hit@10": 88.9,
+    "hit@10 base": 88.9,
+    "first lost": 2.0,
+    "first gained": 3.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 43.9,
+    "hit@1 base": 44.3,
+    "hit@10": 63.3,
+    "hit@10 base": 63.1,
+    "first lost": 2.0,
+    "first gained": 0.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 3.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "final, 256 axes, 4000": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.8,
+    "hit@1 base": 67.8,
+    "hit@10": 76.7,
+    "hit@10 base": 78.9,
+    "first lost": 1.0,
+    "first gained": 1.0,
+    "top 10 lost": 4.0,
+    "top 10 gained": 0.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 64.0,
+    "hit@1 base": 64.3,
+    "hit@10": 72.9,
+    "hit@10 base": 74.0,
+    "first lost": 6.0,
+    "first gained": 4.0,
+    "top 10 lost": 9.0,
+    "top 10 gained": 3.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 95.2,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 1.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 1.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 69.7,
+    "hit@1 base": 69.7,
+    "hit@10": 88.9,
+    "hit@10 base": 88.9,
+    "first lost": 1.0,
+    "first gained": 1.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 43.7,
+    "hit@1 base": 44.3,
+    "hit@10": 63.9,
+    "hit@10 base": 63.1,
+    "first lost": 3.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 5.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "final, 256 axes, 10000": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.8,
+    "hit@1 base": 67.8,
+    "hit@10": 76.1,
+    "hit@10 base": 78.9,
+    "first lost": 1.0,
+    "first gained": 1.0,
+    "top 10 lost": 5.0,
+    "top 10 gained": 0.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 63.8,
+    "hit@1 base": 64.3,
+    "hit@10": 72.7,
+    "hit@10 base": 74.0,
+    "first lost": 7.0,
+    "first gained": 4.0,
+    "top 10 lost": 8.0,
+    "top 10 gained": 1.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 94.8,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 1.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 70.7,
+    "hit@1 base": 69.7,
+    "hit@10": 88.9,
+    "hit@10 base": 88.9,
+    "first lost": 0.0,
+    "first gained": 1.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 43.9,
+    "hit@1 base": 44.3,
+    "hit@10": 63.5,
+    "hit@10 base": 63.1,
+    "first lost": 2.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 2.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "final, 1024 axes, 10000": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.8,
+    "hit@1 base": 67.8,
+    "hit@10": 76.1,
+    "hit@10 base": 78.9,
+    "first lost": 1.0,
+    "first gained": 1.0,
+    "top 10 lost": 5.0,
+    "top 10 gained": 0.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 63.8,
+    "hit@1 base": 64.3,
+    "hit@10": 72.9,
+    "hit@10 base": 74.0,
+    "first lost": 7.0,
+    "first gained": 4.0,
+    "top 10 lost": 7.0,
+    "top 10 gained": 1.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 95.2,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 1.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 70.7,
+    "hit@1 base": 69.7,
+    "hit@10": 88.9,
+    "hit@10 base": 88.9,
+    "first lost": 0.0,
+    "first gained": 1.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 43.9,
+    "hit@1 base": 44.3,
+    "hit@10": 63.5,
+    "hit@10 base": 63.1,
+    "first lost": 2.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 2.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "A7 scan, A3 256 scan, crops index, 4000": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.8,
+    "hit@1 base": 67.8,
+    "hit@10": 78.9,
+    "hit@10 base": 78.9,
+    "first lost": 1.0,
+    "first gained": 1.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 1.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 64.5,
+    "hit@1 base": 64.3,
+    "hit@10": 73.1,
+    "hit@10 base": 74.0,
+    "first lost": 3.0,
+    "first gained": 4.0,
+    "top 10 lost": 7.0,
+    "top 10 gained": 2.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 94.8,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 1.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 68.7,
+    "hit@1 base": 69.7,
+    "hit@10": 87.9,
+    "hit@10 base": 88.9,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 44.1,
+    "hit@1 base": 44.3,
+    "hit@10": 63.3,
+    "hit@10 base": 63.1,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 2.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "A7 scan, A3 1024 index, crops index, 10000": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.8,
+    "hit@1 base": 67.8,
+    "hit@10": 78.9,
+    "hit@10 base": 78.9,
+    "first lost": 1.0,
+    "first gained": 1.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 1.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 64.3,
+    "hit@1 base": 64.3,
+    "hit@10": 73.3,
+    "hit@10 base": 74.0,
+    "first lost": 4.0,
+    "first gained": 4.0,
+    "top 10 lost": 6.0,
+    "top 10 gained": 2.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 94.8,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 1.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 69.7,
+    "hit@1 base": 69.7,
+    "hit@10": 88.9,
+    "hit@10 base": 88.9,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 44.1,
+    "hit@1 base": 44.3,
+    "hit@10": 63.3,
+    "hit@10 base": 63.1,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 2.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  },
+  "A7 scan, A3 256 index, crops index, 10000": {
+   "PARTS": {
+    "queries": 180.0,
+    "hit@1": 67.8,
+    "hit@1 base": 67.8,
+    "hit@10": 78.9,
+    "hit@10 base": 78.9,
+    "first lost": 1.0,
+    "first gained": 1.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 1.0
+   },
+   "T1": {
+    "queries": 138.0,
+    "hit@1": 55.1,
+    "hit@1 base": 55.1,
+    "hit@10": 70.3,
+    "hit@10 base": 70.3,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T2": {
+    "queries": 516.0,
+    "hit@1": 64.1,
+    "hit@1 base": 64.3,
+    "hit@10": 73.3,
+    "hit@10 base": 74.0,
+    "first lost": 5.0,
+    "first gained": 4.0,
+    "top 10 lost": 6.0,
+    "top 10 gained": 2.0
+   },
+   "T2b": {
+    "queries": 291.0,
+    "hit@1": 86.9,
+    "hit@1 base": 87.3,
+    "hit@10": 94.8,
+    "hit@10 base": 95.5,
+    "first lost": 2.0,
+    "first gained": 1.0,
+    "top 10 lost": 2.0,
+    "top 10 gained": 0.0
+   },
+   "T3": {
+    "queries": 99.0,
+    "hit@1": 69.7,
+    "hit@1 base": 69.7,
+    "hit@10": 88.9,
+    "hit@10 base": 88.9,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   },
+   "T5": {
+    "queries": 491.0,
+    "hit@1": 44.1,
+    "hit@1 base": 44.3,
+    "hit@10": 63.3,
+    "hit@10 base": 63.1,
+    "first lost": 1.0,
+    "first gained": 0.0,
+    "top 10 lost": 1.0,
+    "top 10 gained": 2.0
+   },
+   "T8c": {
+    "queries": 150.0,
+    "sure": 0.0,
+    "sure base": 0.0
+   },
+   "VET": {
+    "queries": 3.0,
+    "hit@1": 100.0,
+    "hit@1 base": 100.0,
+    "hit@10": 100.0,
+    "hit@10 base": 100.0,
+    "first lost": 0.0,
+    "first gained": 0.0,
+    "top 10 lost": 0.0,
+    "top 10 gained": 0.0
+   }
+  }
+ },
+ "crops_at_full_scale": {
+  "numpy_pick_s": [
+   9.075157880783081,
+   3.8272879123687744
+  ],
+  "queries": 462,
+  "rows": [
+   {
+    "index": "IVF8192_PQ32",
+    "nprobe": 32,
+    "ms_6threads": 0.76,
+    "ms_1thread": 3.2,
+    "answer_queries": 432,
+    "answer_kept": 0.9583,
+    "recall@50": 0.5742,
+    "recall@500": 0.5818,
+    "recall@5000": 0.558
+   },
+   {
+    "index": "IVF8192_PQ32",
+    "nprobe": 64,
+    "ms_6threads": 1.36,
+    "ms_1thread": 3.64,
+    "answer_queries": 432,
+    "answer_kept": 0.9792,
+    "recall@50": 0.5997,
+    "recall@500": 0.6181,
+    "recall@5000": 0.6202
+   },
+   {
+    "index": "IVF8192_PQ32",
+    "nprobe": 128,
+    "ms_6threads": 2.94,
+    "ms_1thread": 11.85,
+    "answer_queries": 432,
+    "answer_kept": 0.9861,
+    "recall@50": 0.6158,
+    "recall@500": 0.6402,
+    "recall@5000": 0.6619
+   },
+   {
+    "index": "IVF8192_PQ32",
+    "nprobe": 256,
+    "ms_6threads": 6.33,
+    "ms_1thread": 12.71,
+    "answer_queries": 432,
+    "answer_kept": 0.9884,
+    "recall@50": 0.6249,
+    "recall@500": 0.6527,
+    "recall@5000": 0.6867
+   },
+   {
+    "index": "IVF8192_PQ32",
+    "nprobe": 512,
+    "ms_6threads": 4.34,
+    "ms_1thread": 21.16,
+    "answer_queries": 432,
+    "answer_kept": 0.9861,
+    "recall@50": 0.6294,
+    "recall@500": 0.6586,
+    "recall@5000": 0.7
+   },
+   {
+    "index": "IVF8192_PQ32",
+    "nprobe": 1024,
+    "ms_6threads": 8.64,
+    "ms_1thread": 28.05,
+    "answer_queries": 432,
+    "answer_kept": 0.9861,
+    "recall@50": 0.6306,
+    "recall@500": 0.6611,
+    "recall@5000": 0.7065
+   },
+   {
+    "index": "IVF8192_PQ16",
+    "nprobe": 32,
+    "ms_6threads": 0.54,
+    "ms_1thread": 1.65,
+    "answer_queries": 432,
+    "answer_kept": 0.9653,
+    "recall@50": 0.3451,
+    "recall@500": 0.3806,
+    "recall@5000": 0.4261
+   },
+   {
+    "index": "IVF8192_PQ16",
+    "nprobe": 64,
+    "ms_6threads": 0.99,
+    "ms_1thread": 3.26,
+    "answer_queries": 432,
+    "answer_kept": 0.9815,
+    "recall@50": 0.3551,
+    "recall@500": 0.3942,
+    "recall@5000": 0.4531
+   },
+   {
+    "index": "IVF8192_PQ16",
+    "nprobe": 128,
+    "ms_6threads": 4.8,
+    "ms_1thread": 14.37,
+    "answer_queries": 432,
+    "answer_kept": 0.9884,
+    "recall@50": 0.3613,
+    "recall@500": 0.4017,
+    "recall@5000": 0.4691
+   },
+   {
+    "index": "IVF8192_PQ16",
+    "nprobe": 256,
+    "ms_6threads": 7.62,
+    "ms_1thread": 9.28,
+    "answer_queries": 432,
+    "answer_kept": 0.9907,
+    "recall@50": 0.3641,
+    "recall@500": 0.4055,
+    "recall@5000": 0.4776
+   },
+   {
+    "index": "IVF8192_PQ16",
+    "nprobe": 512,
+    "ms_6threads": 1.93,
+    "ms_1thread": 6.29,
+    "answer_queries": 432,
+    "answer_kept": 0.9907,
+    "recall@50": 0.3657,
+    "recall@500": 0.4073,
+    "recall@5000": 0.4816
+   },
+   {
+    "index": "IVF8192_PQ16",
+    "nprobe": 1024,
+    "ms_6threads": 3.34,
+    "ms_1thread": 15.93,
+    "answer_queries": 432,
+    "answer_kept": 0.9907,
+    "recall@50": 0.366,
+    "recall@500": 0.4078,
+    "recall@5000": 0.4831
+   },
+   {
+    "index": "IVF8192_PQ32",
+    "mmap_load_s": 0.22103095054626465,
+    "first_s": 0.09999513626098633,
+    "second_s": 0.29865217208862305
+   }
+  ]
+ },
+ "full_builds": [
+  {
+   "factory": "IVF8192,PQ32",
+   "rows": 19376523,
+   "train_rows": 262144,
+   "train_s": 34.62124070804566,
+   "add_s": 259.8424094999209,
+   "bytes": 779452012,
+   "threads": 6,
+   "peak_rss_gb": 2.366603264
+  },
+  {
+   "factory": "IVF8192,PQ16",
+   "rows": 19376523,
+   "train_rows": 262144,
+   "train_s": 23.117067457991652,
+   "add_s": 252.29627458401956,
+   "bytes": 469427644,
+   "threads": 6,
+   "peak_rss_gb": 2.453159936
+  }
+ ],
+ "memory_sample_traced_gb": {
+  "python+numpy": 0.0,
+  "imports": 0.011,
+  "data+raw": 0.337,
+  "data objects": 0.197,
+  "catalog": 0.327,
+  "places": 0.328,
+  "engine (bm25+gazetteer)": 0.398,
+  "tool facts": 0.407,
+  "peak": 0.534
+ },
+ "bucket_reads_from_the_mac_s": {
+  "500@64": 5.72,
+  "1000@128": 2.78,
+  "1000@256": 31.65,
+  "5000@256": 65.22
+ },
+ "catalog_sizes": {
+  "image_bytes": 611830586,
+  "record_bytes": 988461503,
+  "records": 2135437,
+  "kept_records": 555166,
+  "kept_bytes": 295564174
+ }
+}

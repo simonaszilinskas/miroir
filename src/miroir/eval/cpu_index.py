@@ -71,6 +71,7 @@ BUNDLE = "pop-all-crops"
 READERS = 32
 #: Processes reading whole crops, each with `READERS` threads.
 FETCHERS = 6
+READ_ATTEMPTS = 5
 #: Neighbouring image rows drawn together (`pick_rows`).
 RUN_ROWS = 400
 #: Bytes of the gzip stream taken at a time.
@@ -707,6 +708,8 @@ class WholeJob:
 def read_whole_runs(job: WholeJob) -> int:
     """Run in its own process: one boto3 client and its threads top out at some dozens of
     reads a second, far under what the bucket gives."""
+    from botocore.exceptions import BotoCoreError  # noqa: PLC0415
+
     from miroir.jobs.objects import s3_client  # noqa: PLC0415
 
     s3 = s3_client(job.settings, READERS + 4)
@@ -717,7 +720,13 @@ def read_whole_runs(job: WholeJob) -> int:
         key = f"{BUNDLE}/crops_whole/{job.names[piece]}.npy"
         begin = job.offset + local * job.width
         span = f"bytes={begin}-{begin + count * job.width - 1}"
-        body = s3.get_object(Bucket=job.bucket, Key=key, Range=span)["Body"].read()
+        for attempt in range(READ_ATTEMPTS):
+            try:
+                body = s3.get_object(Bucket=job.bucket, Key=key, Range=span)["Body"].read()
+                break
+            except (BotoCoreError, OSError):
+                if attempt == READ_ATTEMPTS - 1:
+                    raise
         out[at : at + count] = np.frombuffer(body, dtype=np.int8).reshape(count, job.width)
 
     list(bounded_map(read, job.runs, workers=READERS))
@@ -740,17 +749,28 @@ def fetch_whole(
     names = tuple(p["piece"] for p in pieces)
     width = 8448
     part = path.with_suffix(".part.npy")
-    np.lib.format.open_memmap(part, mode="w+", dtype=np.int8, shape=(len(picked), width)).flush()
+    if part.exists() and np.load(part, mmap_mode="r").shape[0] == len(picked):
+        held = np.load(part, mmap_mode="r")
+        missing = np.asarray(
+            [not held[n].any() for n in range(len(picked))], dtype=np.bool_
+        )  # a read that never landed left zeros: a crop's vector is never all zero
+    else:
+        np.lib.format.open_memmap(
+            part, mode="w+", dtype=np.int8, shape=(len(picked), width)
+        ).flush()
+        missing = np.ones(len(picked), dtype=np.bool_)
     offset = matrix_of(s3, bucket, f"{BUNDLE}/crops_whole/{names[0]}.npy")[0].offset
     rows = data.crop_rows[picked]
     which = np.searchsorted(starts, rows, side="right") - 1
-    breaks = np.flatnonzero((np.diff(rows) != 1) | (np.diff(which) != 0)) + 1
-    firsts = np.concatenate([[0], breaks]).astype(np.int64)
+    breaks = (np.diff(rows) != 1) | (np.diff(which) != 0) | (np.diff(missing.astype(np.int8)) != 0)
+    firsts = np.concatenate([[0], np.flatnonzero(breaks) + 1]).astype(np.int64)
     counts = np.diff(np.concatenate([firsts, [len(rows)]])).astype(np.int64)
     runs = [
         (int(at), int(count), int(which[at]), int(rows[at] - starts[which[at]]))
         for at, count in zip(firsts, counts, strict=True)
+        if missing[at]
     ]
+    logger.info("%d rows of %d missing, %d reads", int(missing.sum()), len(rows), len(runs))
     start = time.monotonic()
     jobs = [
         WholeJob(settings, bucket, part, width, offset, names, tuple(runs[n :: FETCHERS * 4]))
@@ -1037,6 +1057,11 @@ def final_arms(settings: Settings) -> list[Arm]:
     a3 = shortlist(settings, "a3-256", "IVF1024,PQ64", 32)
     crops = shortlist(settings, "crops", "IVF1024,PQ32", 32)
     small = shortlist(settings, "crops", "IVF1024,PQ16", 32)
+    wide7 = shortlist(settings, "a7", "IVF1024,PQ96", 128)
+    wide3 = shortlist(settings, "a3-256", "IVF1024,PQ64", 128)
+    wide1024 = shortlist(settings, "a3-1024", "IVF1024,PQ128", 128)
+    wide_crops = shortlist(settings, "crops", "IVF1024,PQ32", 128)
+    flat = np.load(trial_dir(settings) / "shortlists" / "short-a3-256-exact.npy", mmap_mode="r")
     return [
         Arm("exact", crops=exact),
         Arm("exact, crops off"),
@@ -1053,6 +1078,17 @@ def final_arms(settings: Settings) -> list[Arm]:
         Arm("index, 10000, whole crops 1 bit", a7, a3, crops, size=885, bits=1),
         Arm("exact, A7 alone", a7_weight=1.0),
         Arm("exact, MegaLoc alone", crops=exact, a7_weight=0.0),
+        Arm("only crops by index PQ32", crops=crops),
+        Arm("only crops by index, 128 lists", crops=wide_crops),
+        Arm("only A3 by index, 4000", None, a3, exact, size=354),
+        Arm("only A7 by index, 4000", a7, None, exact, size=354),
+        Arm("A7+A3 by index, 4000", a7, a3, exact, size=354),
+        Arm("final, 256 axes, 4000", wide7, wide3, wide_crops, size=354),
+        Arm("final, 256 axes, 10000", wide7, wide3, wide_crops, size=885),
+        Arm("final, 1024 axes, 10000", wide7, wide1024, wide_crops, size=885),
+        Arm("A7 scan, A3 256 scan, crops index, 4000", None, flat, wide_crops, size=354),
+        Arm("A7 scan, A3 1024 index, crops index, 10000", None, wide1024, wide_crops, size=885),
+        Arm("A7 scan, A3 256 index, crops index, 10000", None, wide3, wide_crops, size=885),
     ]
 
 
