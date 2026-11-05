@@ -99,34 +99,6 @@ def demo_crops(
     typer.echo(f"site up at {machine.url} with {index} ({waited:.0f} s to load)")
 
 
-@app.command("wake-create")
-def demo_wake_create() -> None:
-    """Make the wake machine (once) and install the wake page: about €4.50 a month."""
-    from miroir.jobs.demo import demo_key  # noqa: PLC0415
-    from miroir.jobs.wake import create_wake, install_on  # noqa: PLC0415
-
-    demo, machine = _need_demo()
-    public = demo_key(demo.settings).with_suffix(".pub").read_text().strip()
-    wake = create_wake(demo, machine, public)
-    url = install_on(demo, machine, wake)
-    typer.echo(f"wake page at {url}, on {wake.commercial_type} in {wake.zone}")
-    typer.echo(f"at rest, with the demo machine: {_month_at_rest(demo)}")
-
-
-@app.command("wake-install")
-def demo_wake_install() -> None:
-    """Send the code, the password, the key, the ledger's total and the cap to the wake page."""
-    from miroir.jobs.demo import find_wake  # noqa: PLC0415
-    from miroir.jobs.wake import install_on  # noqa: PLC0415
-
-    demo, machine = _need_demo()
-    wake = find_wake(demo.api)
-    if wake is None:
-        typer.echo("no wake machine: `uv run miroir demo wake-create` makes it (once)", err=True)
-        raise typer.Exit(1)
-    typer.echo(f"wake page at {install_on(demo, machine, wake)}")
-
-
 @app.command("up")
 def demo_up(
     idle_minutes: Annotated[
@@ -201,9 +173,14 @@ def demo_status() -> None:
         f"at rest {_month_at_rest(demo)}; spent on Scaleway: €{demo.ledger.total_eur():.2f} "
         f"of €{demo.settings.scw_budget_eur:.2f}"
     )
-    wake = find_wake(demo.api)
-    if wake is not None:
-        typer.echo(f"wake page {wake.url}  ({wake.state}, {wake.commercial_type}, {wake.zone})")
+    if state.wake_url is not None:
+        typer.echo(f"wake page {state.wake_url}")
+    old = find_wake(demo.api)
+    if old is not None:
+        typer.echo(
+            f"old wake machine {old.url}  ({old.state}, {old.commercial_type}, {old.zone}), "
+            "billed until `uv run miroir demo wake-machine-remove`"
+        )
 
 
 @app.command("logs")

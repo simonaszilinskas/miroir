@@ -22,11 +22,13 @@ Money: each time on, and the storage between demos, goes to the machines' ledger
 (`MachineLedger`) when a command sees it end (`settle`); `up` is refused when the longest
 session (`demo_max_hours`) would take the ledger past `Settings.scw_budget_eur`.
 
-The wake page (`miroir.jobs.wake`) can power the machine on with no Mac. `settle` reads its
-journal over SSH and bills its sessions under a name made from their start, so a session is
-billed once whatever happens: a Mac session stops at the stop before the next wake, and an
-unreadable journal leaves every session for a later command. After that it sends the wake page
-the ledger's total and which sessions the ledger holds (`Budget`).
+The wake page (`miroir.jobs.wake_server`, a Serverless Function) can power the machine on with
+no Mac. `settle` reads its journal from Object Storage and bills its sessions under a name made
+from their start, so a session is billed once whatever happens: a Mac session stops at the stop
+before the next wake, and an unreadable journal leaves every session for a later command. After
+that it writes the ledger's total and which sessions the ledger holds (`Budget`) beside the
+journal. The small machine that held the page until 2026-11-05 stays billed until
+`demo wake-machine-remove`.
 
 Secrets go to the machine over SSH, on standard input, into files only root reads. They are
 never on a command line, in cloud-init, or in a log.
@@ -66,12 +68,13 @@ from miroir.jobs.scaleway import (
 from miroir.jobs.scw_run import Shell, build_image
 from miroir.jobs.wake_server import (
     BUDGET_FILE,
-    JOURNAL_FILE,
     START_GRACE_S,
-    WAKE_ROOT,
     Budget,
+    Journal,
+    ObjectStore,
     Session,
-    sessions_from,
+    StorageError,
+    Store,
 )
 
 logger = logging.getLogger(__name__)
@@ -114,15 +117,13 @@ IP_EUR_PER_HOUR = 0.005
 HOURS_PER_MONTH = 730
 
 WAKE_NAME = "miroir-wake"
-#: The wake machine: the cheapest type on sale, then the next, each with a 10 GB local disk
-#: (public catalogue, 2026-11-04). STARDUST1-S has 1 GB of memory, is not sold in fr-par-2 and
-#: is often short in fr-par-1 and nl-ams-1 ("shortage", 2026-11-04). It only needs the API.
+#: The machine that held the wake page until 2026-11-05, kept until the function is tested: billed
+#: all the time, until `demo wake-machine-remove`. Each has a 10 GB local disk (public catalogue,
+#: 2026-11-04).
 WAKE_OFFERS = (
     Offer("pl-waw-2", "STARDUST1-S", 0.0006, CPU_IMAGE_LABEL, 10, "l_ssd"),
     Offer("fr-par-2", "DEV1-S", 0.009, CPU_IMAGE_LABEL, 10, "l_ssd"),
 )
-#: The wake page's folders on its machine: the journal and the budget live in WAKE_STATE.
-WAKE_STATE = f"{WAKE_ROOT}/state"
 
 
 def wake_offer_of(commercial_type: str) -> Offer:
@@ -208,11 +209,13 @@ class DemoState:
     index: str | None = None
     """The bundle the site serves, when installed by `install` or `crops` (`up` keeps it)."""
     wake_type: str | None = None
-    """The wake machine's commercial type, once `wake-create` made it."""
+    """The old wake machine's commercial type, while it exists."""
     wake_paid_until: float | None = None
-    """The wake machine is in the ledger up to here."""
+    """The old wake machine is in the ledger up to here."""
     wake_open: float | None = None
     """The start of a session the wake page started and the ledger does not hold yet."""
+    wake_url: str | None = None
+    """The wake function's address, once `demo wake` made it: `settle` then reads its journal."""
 
 
 def read_state(path: Path) -> DemoState:
@@ -225,7 +228,7 @@ def read_state(path: Path) -> DemoState:
         raw.get("session_type"),
         raw.get("crops_volume"),
     )
-    paid, waking = raw.get("wake_paid_until"), raw.get("wake_open")
+    paid, waking, wake_url = raw.get("wake_paid_until"), raw.get("wake_open"), raw.get("wake_url")
     return DemoState(
         None if start is None else float(start),
         None if rest is None else float(rest),
@@ -236,6 +239,7 @@ def read_state(path: Path) -> DemoState:
         None if raw.get("wake_type") is None else str(raw.get("wake_type")),
         None if paid is None else float(paid),
         None if waking is None else float(waking),
+        None if wake_url is None else str(wake_url),
     )
 
 
@@ -285,7 +289,7 @@ def _machine(zone: str, server: dict[str, object]) -> DemoMachine:
 
 
 def find_wake(api: InstanceApi) -> DemoMachine | None:
-    """The wake machine, in the zone of any offer it may have been made from."""
+    """The old wake machine, in the zone of any offer it may have been made from."""
     for zone in dict.fromkeys(o.zone for o in WAKE_OFFERS):
         for server in api.servers(zone):
             if WAKE_TAG in cast("list[str]", server.get("tags") or []):
@@ -312,43 +316,55 @@ def wait_state(api: InstanceApi, machine: DemoMachine, want: str, timeout_s: flo
 
 
 class WakeUnreachableError(RuntimeError):
-    """The wake machine did not answer: its journal is unknown for now."""
+    """The wake page's store did not answer: its journal is unknown for now."""
 
 
 class WakeLink(Protocol):
-    """The Mac's two exchanges with the wake machine."""
+    """The Mac's two exchanges with the wake page."""
 
     def sessions(self) -> list[Session]: ...
     def send_budget(self, budget: Budget) -> None: ...
 
 
-class ShellWake:
-    """The wake machine over SSH."""
+class StoredWake:
+    """The wake page's files in Object Storage. The Mac only reads the journal and only writes
+    the budget, and the page does the opposite, so neither can overwrite the other."""
 
-    def __init__(self, shell: Shell) -> None:
-        self._shell = shell
-
-    def _run(self, command: str, stdin: bytes | None = None) -> str:
-        try:
-            return self._shell.run(command, stdin=stdin, timeout=30)
-        except (RuntimeError, subprocess.TimeoutExpired) as err:
-            msg = f"the wake machine did not answer: {type(err).__name__}"
-            raise WakeUnreachableError(msg) from err
+    def __init__(self, store: Store) -> None:
+        self._store = store
 
     def sessions(self) -> list[Session]:
-        text = self._run(f"cat {WAKE_STATE}/{JOURNAL_FILE} 2>/dev/null || true")
-        return sessions_from(text.splitlines())
+        try:
+            return Journal(self._store).sessions()
+        except StorageError as err:
+            msg = f"the wake page's store did not answer: {err}"
+            raise WakeUnreachableError(msg) from err
 
     def send_budget(self, budget: Budget) -> None:
-        path = f"{WAKE_STATE}/{BUDGET_FILE}"
-        self._run(f"cat > {path}.new && mv {path}.new {path}", json.dumps(asdict(budget)).encode())
+        try:
+            self._store.write(BUDGET_FILE, json.dumps(asdict(budget)).encode())
+        except StorageError as err:
+            msg = f"the wake page's store did not answer: {err}"
+            raise WakeUnreachableError(msg) from err
 
 
-def wake_shell(demo: Demo, wake: DemoMachine) -> WakeLink:
-    if wake.address is None:
-        msg = "the wake machine has no address"
-        raise WakeUnreachableError(msg)
-    return ShellWake(demo_shell(demo.settings, wake.address))
+def wake_store(settings: Settings) -> ObjectStore:
+    """The bucket `miroir.jobs.wake_server` keeps its journal and budget in."""
+    from miroir.jobs.objects import Bucket, bucket_name  # noqa: PLC0415
+
+    if settings.scw_access_key is None or settings.scw_secret_key is None:
+        msg = "Scaleway is not set up: SCW_ACCESS_KEY and SCW_SECRET_KEY go in .env"
+        raise RuntimeError(msg)
+    return ObjectStore(
+        settings.scw_access_key.get_secret_value(),
+        settings.scw_secret_key.get_secret_value(),
+        settings.scw_region,
+        bucket_name(settings, Bucket.WAKE),
+    )
+
+
+def stored_wake(demo: Demo) -> WakeLink:
+    return StoredWake(wake_store(demo.settings))
 
 
 def wake_session_name(session: Session) -> str:
@@ -364,7 +380,7 @@ class Demo:
     api: InstanceApi
     clock: Callable[[], float] = time.time
     sleep: Callable[[float], None] = time.sleep
-    wake_link: Callable[[Demo, DemoMachine], WakeLink] = wake_shell
+    wake_link: Callable[[Demo], WakeLink] = stored_wake
 
     @property
     def ledger(self) -> MachineLedger:
@@ -375,9 +391,9 @@ class Demo:
         return self.settings.demo_dir / "state.json"
 
     def settle(self, machine: DemoMachine | None, *, need_wake: bool = False) -> DemoState:
-        """Write to the ledger what has ended since the last command: the storage and the wake
-        machine up to now, the sessions the wake page started, and the last session when the
-        machine is off (it may have powered itself off). Then tell the wake page.
+        """Write to the ledger what has ended since the last command: the storage and the old
+        wake machine up to now, the sessions the wake page started, and the last session when
+        the machine is off (it may have powered itself off). Then tell the wake page.
 
         With no journal to read, no session moves: without it a wake session looks like one
         powered on from the console, and the next read would bill it twice. They wait for a
@@ -400,15 +416,15 @@ class Demo:
         wake = None if state.wake_type is None else find_wake(self.api)
         state = self._bill_wake_machine(state, wake, now)
         link, sessions = None, []
-        if wake is not None:
+        if state.wake_url is not None:
             try:
-                link = self.wake_link(self, wake)
+                link = self.wake_link(self)
                 sessions = link.sessions()
             except WakeUnreachableError as err:
                 if need_wake:
                     msg = (
                         f"{err}, so what it spent is unknown and the cap cannot be checked: "
-                        "start the wake machine, or wait, and try again"
+                        "wait, and try again"
                     )
                     raise RuntimeError(msg) from err
                 logger.warning("%s: its sessions wait for a later command", err)
@@ -437,8 +453,8 @@ class Demo:
                 purpose="wake machine",
             )
         if wake is None:
-            logger.warning("the wake machine is gone: no longer billed")
-            return replace(state, wake_type=None, wake_paid_until=None, wake_open=None)
+            logger.warning("the old wake machine is gone: no longer billed")
+            return replace(state, wake_type=None, wake_paid_until=None)
         return replace(state, wake_paid_until=now)
 
     def _bill_sessions(
@@ -519,17 +535,18 @@ class Demo:
             logger.warning("%s: the wake page keeps its last budget", err)
 
     def _tell_wake(self, state: DemoState) -> None:
-        wake = None if state.wake_type is None else find_wake(self.api)
-        if wake is None:
+        if state.wake_url is None:
             return
         try:
-            link = self.wake_link(self, wake)
+            link = self.wake_link(self)
             self._send_budget(link, state, link.sessions())
         except WakeUnreachableError as err:
             logger.warning("%s: the wake page keeps its last budget", err)
 
     def at_rest_eur_per_hour(self, state: DemoState) -> float:
-        """What stays billed with the machine off: its disks, its address, the wake machine."""
+        """What stays billed with the machine off: its disks, its address, the old wake machine
+        while it exists. The wake function counts as zero: a few requests a month, inside the
+        free tier of 1M requests and 400,000 GB-s, and a bucket of a few kilobytes."""
         wake = 0.0 if state.wake_type is None else wake_eur_per_hour(state.wake_type)
         return rest_eur_per_hour(extra_gb=state.extra_gb) + wake
 

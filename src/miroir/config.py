@@ -218,17 +218,18 @@ class Settings(BaseSettings):
         return values
 
     def wake_secrets(self) -> dict[str, str]:
-        """What the wake page holds (`miroir.jobs.wake`): the site's password and the project's
-        Scaleway key. Holds secrets: never log it."""
+        """The wake function's secret environment variables (`miroir.jobs.wake`): the site's
+        password and the project's Scaleway keys. Holds secrets: never log it."""
         if self.app_password is None:
             msg = f"no {ENV_PASSWORD_KEY} in .env: run `uv run miroir web secret` first"
             raise RuntimeError(msg)
-        if self.scw_secret_key is None:
-            msg = "no SCW_SECRET_KEY in .env"
+        if self.scw_access_key is None or self.scw_secret_key is None:
+            msg = "no SCW_ACCESS_KEY or SCW_SECRET_KEY in .env"
             raise RuntimeError(msg)
         return {
-            "password": self.app_password.get_secret_value(),
-            "scw_secret_key": self.scw_secret_key.get_secret_value(),
+            "WAKE_PASSWORD": self.app_password.get_secret_value(),
+            "WAKE_ACCESS_KEY": self.scw_access_key.get_secret_value(),
+            "WAKE_SECRET_KEY": self.scw_secret_key.get_secret_value(),
         }
 
     def demo_site_env(self) -> dict[str, str]:
