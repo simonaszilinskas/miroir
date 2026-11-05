@@ -576,6 +576,7 @@ def test_a_valid_cookie_turns_the_site_on_with_one_click(rig: Rig) -> None:
     page_shown = text(rig.get("/", cookie))
     assert 'type="password"' not in page_shown
     assert 'action="/allumer"' in page_shown
+    assert "Allumer le site" in page_shown
     assert rig.post("/allumer", cookie).location == "/attente"
     assert rig.machine.calls == 2
 
@@ -714,10 +715,46 @@ def test_every_page_says_what_to_do_next() -> None:
 def test_pages_load_nothing_from_elsewhere(rig: Rig) -> None:
     rig.login()
     for page_shown in (text(rig.get("/attente")), text(rig.get("/nimporte"))):
-        assert "@font-face" not in page_shown
-        assert "url(" not in page_shown.replace("url=", "")
-        for source in re.findall(r'(?:src|href)="([^"]*)"', page_shown):
-            assert source.startswith(("/", "#"))
+        for source in re.findall(r"url\(([^)]*)\)", page_shown):
+            assert source.startswith(f"/{wake_server.FONT_FOLDER}/")
+        for source in re.findall(r'src="([^"]*)"', page_shown):
+            assert source.startswith("/")
+        for source in re.findall(r'href="([^"]*)"', page_shown):
+            assert source.startswith(("/", "https://pop.culture.gouv.fr/"))
+
+
+def test_the_form_uses_the_sites_words(rig: Rig) -> None:
+    page_shown = text(rig.get())
+    assert "Accès réservé" in page_shown
+    assert "avec le mot de passe qui leur a été remis" in page_shown
+    assert "Se connecter" in page_shown
+    assert "environ 5 minutes" in page_shown
+    assert "Retrouver une œuvre ou un monument à partir d’une photo" in page_shown
+    assert "pas un service officiel" in page_shown
+
+
+def test_a_wrong_password_is_tied_to_its_field(rig: Rig) -> None:
+    page_shown = text(rig.login("non"))
+    assert 'aria-describedby="souci-mdp"' in page_shown
+    assert 'id="souci-mdp" role="alert"' in page_shown
+    assert "en-erreur" in page_shown
+    assert "aria-describedby" not in text(rig.get())
+
+
+def test_the_fonts_come_from_the_function_only(gallery: Rig, tmp_path: Path) -> None:
+    (tmp_path / "polices").mkdir()
+    for name in wake_server.FONTS:
+        (tmp_path / "polices" / name).write_bytes(b"wOF2")
+    page_shown = answer_event(gallery.pages, event())
+    headers = cast("dict[str, str]", page_shown["headers"])
+    assert "font-src 'self'" in headers["Content-Security-Policy"]
+    done = answer_event(gallery.pages, event(path=f"/polices/{wake_server.FONTS[0]}"))
+    served = cast("dict[str, str]", done["headers"])
+    assert served["Content-Type"] == "font/woff2"
+    assert served["Cache-Control"] == "public, max-age=31536000, immutable"
+    assert base64.b64decode(cast("str", done["body"])) == b"wOF2"
+    assert gallery.get("/polices/Spectral-Regular.woff2").status == 404
+    assert gallery.get("/polices/../budget.json").status == 404
 
 
 # --- the works ---------------------------------------------------------------------------------
@@ -750,8 +787,10 @@ NOTES = [
 @pytest.fixture
 def gallery(tmp_path: Path) -> Rig:
     rig = Rig()
-    (tmp_path / "aa11.jpg").write_bytes(b"\xff\xd8une image")
-    rig.pages = Pages(rig.waker, PASSWORD, clock=rig.clock, art=NOTES, art_folder=tmp_path)
+    folder = tmp_path / "oeuvres"
+    folder.mkdir()
+    (folder / "aa11.jpg").write_bytes(b"\xff\xd8une image")
+    rig.pages = Pages(rig.waker, PASSWORD, clock=rig.clock, art=NOTES, art_folder=folder)
     return rig
 
 
@@ -763,7 +802,8 @@ def test_the_wait_shows_one_work_and_its_notes(gallery: Rig) -> None:
     work = NOTES[first]
     assert f'src="/oeuvres/{work["image"]}.jpg"' in page_shown
     assert f'alt="{work["alt"]}"' in page_shown
-    assert f'href="{work["url"]}" target="_blank"' in page_shown
+    assert f'href="{work["url"]}"' in page_shown
+    assert "Voir sur POP" in page_shown
     assert work["credit"] in page_shown
     assert "<Sirènes>" not in page_shown  # escaped in the page and in its data
     data = page_shown.split('id="oeuvres"')[1].split(">", 1)[1].split("</script>")[0]
@@ -825,6 +865,7 @@ def test_without_notes_the_wait_shows_no_gallery(rig: Rig, tmp_path: Path) -> No
 def test_the_notes_we_ship_are_complete_and_varied() -> None:
     art = wake_server.read_art(Path(wake_server.__file__).parent)
     assert 12 <= len(art) <= 20
+    assert not {"Les Sirènes", "Le Repos de Diane"} & {work["title"] for work in art}
     assert len({work["image"] for work in art}) == len(art)
     for work in art:
         assert set(work) == {"image", "title", "by", "place", "date", "credit", "url", "alt"}
@@ -1064,7 +1105,7 @@ def test_the_answers_forbid_scripts_and_framing(rig: Rig) -> None:
     assert headers["Cache-Control"] == "no-store"
     assert headers["Referrer-Policy"] == "no-referrer"
     assert headers["Content-Type"] == "text/html; charset=utf-8"
-    assert "Allumer Miroir" in cast("str", done["body"])
+    assert "Accès réservé" in cast("str", done["body"])
 
 
 def test_the_limit_counts_the_address_scaleway_names_not_the_one_the_visitor_claims(

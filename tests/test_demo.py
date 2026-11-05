@@ -75,7 +75,7 @@ from miroir.jobs.wake import (
     small_jpeg,
     wake_zip,
 )
-from miroir.jobs.wake_server import Budget, Journal, Seen, Session, Target, Waker
+from miroir.jobs.wake_server import FONTS, Budget, Journal, Seen, Session, Target, Waker
 from miroir.web.app import create_app
 from miroir.web.fake import LocalBackend
 from miroir.web.visits import VisitMark, last_visit
@@ -1091,6 +1091,11 @@ def deploying(
     settings.wake_art_dir.mkdir()
     for name in art_names():
         (settings.wake_art_dir / name).write_bytes(b"une image")
+    built = settings.data_dir / "ui"  # tests run without Node
+    (built / "dsfr" / "fonts").mkdir(parents=True)
+    for name in FONTS:
+        (built / "dsfr" / "fonts" / name).write_bytes(b"wOF2")
+    monkeypatch.setattr(wake_jobs, "WEB_UI_BUILD", built)
     return (
         replace(demo, wake_link=lambda _: link, sleep=lambda _: None),
         seen(fake),
@@ -1160,7 +1165,9 @@ def test_the_function_runs_what_the_zip_holds(
     with zipfile.ZipFile(io.BytesIO(wake_zip(settings))) as archive:
         names = archive.namelist()
         assert names[:2] == ["wake_server.py", "wake_art.json"]
-        assert sorted(names[2:]) == sorted(f"oeuvres/{name}" for name in art_names())
+        assert sorted(names[2:]) == sorted(
+            [*(f"oeuvres/{name}" for name in art_names()), *(f"polices/{n}" for n in FONTS)]
+        )
         assert b"def handle(event" in archive.read("wake_server.py")
 
 

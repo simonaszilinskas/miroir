@@ -94,6 +94,10 @@ COOKIE = "miroir_reveil"
 #: How they were chosen and how to change them: docs/prototype.md, "Waiting page".
 ART_FILE = "wake_art.json"
 ART_FOLDER = "oeuvres"
+#: Marianne, the three weights the site uses, as the site serves them. Empty, the pages fall back
+#: on arial, as the site does. Read docs/prototype.md, "Waiting page", before making them public.
+FONT_FOLDER = "polices"
+FONTS = ("Marianne-Regular.woff2", "Marianne-Medium.woff2", "Marianne-Bold.woff2")
 ART_CACHE = "public, max-age=31536000, immutable"
 #: States in which the machine is on, or will be without help.
 ON_STATES = ("running", "starting")
@@ -641,131 +645,160 @@ class Answer:
     binary: bool = False
 
 
-#: Blue France, red Marianne and gold in the glass, the site's blue and greys around it. Nothing
-#: to load: the first visit after a quiet spell already waits for the function to start.
+#: The site's look, copied from what its page computes (DSFR and `web-ui/src`): the same header,
+#: type scale, fields, buttons and colours in light and dark, with DSFR's tokens as plain values
+#: so the page needs none of its 200 KB of CSS. Fonts come from `/polices`, with arial behind them
+#: as on the site. Nothing else loads.
 STYLE = """
-:root{color-scheme:light dark;--blue:#000091;--press:#1212ff;--ink:#161616;--soft:#595959;
---line:#ddd;--back:#fff;--tint:#f5f5fe;--field:#eee;--bar:#3a3a3a;--error:#b60000;--lead:#2b2b4d;
---dim:#e3e3fd;--mur:#f3f1ec;--ease:cubic-bezier(.23,1,.32,1)}
-@media (prefers-color-scheme:dark){:root{--blue:#8585f6;--press:#b1b1f9;--ink:#eee;--soft:#b5b5b5;
---line:#353535;--back:#161616;--tint:#1b1b35;--field:#2a2a2a;--bar:#cecece;--error:#ff9c8f;
---lead:#0b0b1f;--dim:#23234a;--mur:#1f1f1f}button{color:#161616}}
+@font-face{font-display:swap;font-family:Marianne;font-style:normal;font-weight:400;
+src:url(/polices/Marianne-Regular.woff2) format("woff2")}
+@font-face{font-display:swap;font-family:Marianne;font-style:normal;font-weight:500;
+src:url(/polices/Marianne-Medium.woff2) format("woff2")}
+@font-face{font-display:swap;font-family:Marianne;font-style:normal;font-weight:700;
+src:url(/polices/Marianne-Bold.woff2) format("woff2")}
+:root{color-scheme:light dark;--fond:#fff;--fond-sur:#fff;--fond-bleu:#f5f5fe;--voile-bleu:#ececfe;
+--fond-champ:#eee;--texte:#3a3a3a;--titre:#161616;--mention:#666;--bleu:#000091;--survol:#1212ff;
+--actif:#2323ff;--sur-bleu:#f5f5fe;--trait:#ddd;--erreur:#ce0500;--badge:#695240;
+--fond-badge:#feebd0;--mur:#f6f6f6;--ease:cubic-bezier(.2,.8,.2,1);
+--ombre:0 1px 2px rgba(0,0,18,.06),0 6px 18px rgba(0,0,18,.08)}
+@media (prefers-color-scheme:dark){:root{--fond:#161616;--fond-sur:#1e1e1e;--fond-bleu:#1b1b35;
+--voile-bleu:#21213f;--fond-champ:#242424;--texte:#cecece;--titre:#fff;--mention:#929292;
+--bleu:#8585f6;--survol:#b1b1f9;--actif:#c6c6fb;--sur-bleu:#000091;--trait:#353535;
+--erreur:#ff5655;--badge:#ffca00;--fond-badge:#2a2319;--mur:#161616}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;background:var(--back);color:var(--ink);line-height:1.5;
-font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
--webkit-text-size-adjust:100%}
-header{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);
-padding:12px 16px}
-header svg{width:32px;height:32px;flex:none}
-header strong{display:block;font-size:20px;line-height:1.2}
-header span{display:block;color:var(--soft);font-size:14px;line-height:1.3}
-main{max-width:480px;margin:0 auto;padding:32px 16px 48px;animation:rise .28s var(--ease) both}
-h1{font-size:28px;line-height:1.25;margin:0 0 16px;letter-spacing:-.01em}
-p{margin:0 0 16px}
-label{display:block;font-weight:700;margin-bottom:8px}
-input{width:100%;font:inherit;color:inherit;padding:10px 16px;margin-bottom:16px;border:0;
-border-bottom:2px solid var(--bar);background:var(--field);border-radius:4px 4px 0 0}
-button,.bouton{display:inline-block;font:inherit;font-weight:500;padding:10px 24px;border:0;
-color:#fff;background:var(--blue);cursor:pointer;text-decoration:none;
-transition:transform .16s ease-out}
-button:active,.bouton:active{transform:scale(.97)}
-@media (hover:hover) and (pointer:fine){button:hover,.bouton:hover{background:var(--press)}}
-:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.error{color:var(--error);font-weight:700}
-.quiet{color:var(--soft);font-size:14px}
-@keyframes rise{from{opacity:0;transform:translateY(6px)}}
-main.salle{max-width:1040px;display:grid;gap:24px}
-.suivi{align-self:center}
-.titre{display:flex;align-items:center;gap:12px;margin-bottom:12px}
-.titre h1{margin:0}
-.rose{flex:none;width:48px;height:48px;color:var(--lead)}
-.rose svg{display:block;width:100%;height:100%;overflow:visible}
-.plomb{fill:var(--dim);stroke:currentColor;stroke-width:3}
-.verre use{opacity:.1;animation:vitrail 7.2s linear infinite}
-.coeur{animation:coeur 3.6s ease-in-out infinite}
-.anneau{opacity:.45;transition:opacity 1.2s ease-out}
-[data-stage=site] .anneau,[data-stage=ready] .anneau{opacity:1}
-[data-stage=ready] .verre use{animation:none;opacity:1}
-@keyframes vitrail{0%,100%{opacity:.1}8%{opacity:1}46%{opacity:.1}}
-@keyframes coeur{0%,100%{opacity:.45}50%{opacity:1}}
-.annonce{font-size:18px;font-weight:500;margin-bottom:12px}
-.etapes{list-style:none;margin:0 0 12px;padding:0;font-size:14px;color:var(--soft)}
-.etapes li{display:flex;align-items:center;gap:8px;padding:2px 0}
-.etapes li::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--line);
-transition:transform .2s var(--ease)}
-.etapes [aria-current]{color:var(--ink);font-weight:500}
-.etapes [aria-current]::before{background:var(--blue);transform:scale(1.25)}
+body{margin:0;background:var(--fond);color:var(--texte);font:400 1rem/1.5rem Marianne,arial,
+sans-serif;-webkit-text-size-adjust:100%;display:flex;flex-direction:column;min-height:100vh}
+.entete{position:relative;z-index:1;background:var(--fond-sur);
+filter:drop-shadow(0 1px 3px rgba(0,0,18,.16))}
+.entete>div{display:flex;align-items:center;gap:.875rem;max-width:78rem;margin:0 auto;
+padding:1.5rem .5rem;color:var(--titre)}
+.signe{position:relative;flex:none;width:2.75rem;height:2.75rem;border-radius:50%;
+background:conic-gradient(from 210deg,var(--bleu),#6a6af4,var(--bleu));
+box-shadow:inset 0 0 0 3px var(--fond)}
+.signe::after{content:"";position:absolute;inset:.6rem;border-radius:50%;background:radial-gradient(
+circle at 35% 35%,rgba(255,255,255,.95) 0 18%,rgba(255,255,255,.15) 19% 100%)}
+.nom{display:flex;align-items:center;margin:0;font-size:1.25rem;line-height:1.75rem;
+font-weight:700}
+.badge{margin:-4px 0 0 .25rem;padding:0 6px;border-radius:4px;background:var(--fond-badge);
+color:var(--badge);font-size:.75rem;line-height:1.25rem;text-transform:uppercase}
+.devise{margin:0;font-size:.875rem}
+main{flex:1}
+.acces{width:100%;max-width:calc(37.5rem + 3rem);margin:0 auto;padding:4rem 1.5rem;
+animation:rise 360ms var(--ease) both}
+.panneau{background:var(--fond-sur);border-radius:.75rem;box-shadow:var(--ombre);padding:3rem}
+h1{margin:0 0 1.5rem;color:var(--titre);font-size:1.75rem;line-height:2.25rem;font-weight:700}
+p{margin:0 0 1.5rem}
+.panneau>:last-child{margin-bottom:0}
+label{display:block;color:var(--titre)}
+input{display:block;width:100%;height:2.5rem;margin:.5rem 0 1.5rem;padding:.5rem 1rem;border:0;
+border-radius:.25rem .25rem 0 0;background:var(--fond-champ);color:var(--texte);font:inherit;
+box-shadow:inset 0 -2px 0 0 var(--texte)}
+.en-erreur label,.erreur{color:var(--erreur)}
+.en-erreur input{box-shadow:inset 0 -2px 0 0 var(--erreur);margin-bottom:.5rem}
+.erreur{margin-bottom:1.5rem}
+button,.bouton{display:inline-flex;align-items:center;gap:.5rem;min-height:2.5rem;
+padding:.5rem 1rem;border:0;background:var(--bleu);color:var(--sur-bleu);font:inherit;
+font-weight:500;cursor:pointer;text-decoration:none}
+button svg{width:1rem;height:1rem;fill:currentColor}
+@media (hover:hover) and (pointer:fine){button:hover,.bouton:hover{background:var(--survol)}}
+button:active,.bouton:active{background:var(--actif)}
+a{color:var(--bleu);text-underline-offset:.15em}
+:focus-visible{outline:2px solid #0a76f6;outline-offset:2px}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+.vague{position:relative;padding:2rem 0 3rem;background:radial-gradient(60rem 28rem at 50% 0%,
+var(--voile-bleu) 0,transparent 70%),var(--fond-bleu)}
+.salle{max-width:56rem;margin:0 auto;padding:0 1.5rem;animation:rise 360ms var(--ease) both}
+.salle h1{margin-bottom:1rem;color:var(--bleu);font-size:clamp(2rem,6vw,3.5rem);line-height:1.08;
+letter-spacing:-.02em;text-align:center;text-wrap:balance}
+.chapo{max-width:42rem;margin:0 auto 2.5rem;font-size:1.25rem;line-height:2rem;text-align:center;
+text-wrap:balance}
+.visite{display:grid;gap:2rem;padding:2rem}
+.annonce{margin-bottom:.75rem;color:var(--titre);font-weight:700;font-size:1.25rem;
+line-height:1.75rem}
+.etapes{list-style:none;margin:0 0 1rem;padding:0;color:var(--mention)}
+.etapes li{position:relative;display:flex;align-items:center;gap:.625rem;padding:.125rem 0}
+.etapes li::before{content:"";flex:none;width:.5rem;height:.5rem;border-radius:50%;
+background:var(--trait)}
+.etapes [aria-current]{color:var(--titre);font-weight:500}
+.etapes [aria-current]::before{background:var(--bleu)}
+.etapes [aria-current]::after{content:"";position:absolute;left:0;width:.5rem;height:.5rem;
+border-radius:50%;background:var(--bleu);animation:battement 1.8s ease-out infinite}
 [data-stage=site] [data-etape=machine]::before,[data-stage=ready] [data-etape]::before{
-background:var(--blue)}
-.promesse{border-top:1px solid var(--line);padding-top:12px;margin:16px 0 0;color:var(--soft);
-font-size:14px}
+background:var(--bleu)}
+@keyframes battement{from{opacity:.5;transform:none}to{opacity:0;transform:scale(3)}}
+.calme{color:var(--mention);font-size:.875rem;line-height:1.5rem;margin-bottom:.75rem}
 figure{margin:0}
-.cadre{position:relative;aspect-ratio:1;max-height:62vh;width:100%;background:var(--mur);
-overflow:hidden}
+.cadre{position:relative;aspect-ratio:1;max-height:52vh;width:100%;background:var(--mur);
+overflow:hidden;border-radius:.25rem}
 .cadre img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;
 transition:opacity 1.4s ease-in-out}
 .cadre img.vue{opacity:1}
-figcaption{min-height:92px;padding-top:12px;transition:opacity .3s ease-out}
+figcaption{display:flex;flex-direction:column;min-height:12rem;padding-top:.75rem;
+transition:opacity .3s ease-out}
 figcaption.passe{opacity:0}
-figcaption a{display:block;color:var(--ink);font-weight:700;text-underline-offset:3px}
-figcaption span{display:block;font-size:14px;color:var(--soft)}
-.ligne{display:flex;justify-content:flex-end}
-.discret{background:none;color:var(--blue)!important;padding:6px 8px;font-size:14px}
-@media (hover:hover) and (pointer:fine){.discret:hover{background:var(--tint)}}
-@media (min-width:860px){main.salle{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);
-gap:40px;align-items:start}}
-@media (max-width:859px){.suivi{order:-1}.promesse{display:none}
-main.salle{gap:16px;padding-top:16px}
-.etapes{display:flex;flex-wrap:wrap;gap:0 12px;font-size:13px}figcaption{min-height:126px}
-h1{font-size:24px}}
-@media (max-width:480px){header span{display:none}}
+figcaption strong{display:block;color:var(--titre)}
+figcaption span{display:block;color:var(--mention);font-size:.875rem}
+.pied-oeuvre{display:flex;align-items:center;justify-content:space-between;gap:1rem;
+margin-top:auto;padding-top:.25rem}
+.discret{min-height:2rem;padding:.25rem .75rem;background:none;color:var(--bleu);font-size:.875rem;
+box-shadow:inset 0 0 0 1px var(--bleu)}
+@media (hover:hover) and (pointer:fine){.discret:hover{background:var(--voile-bleu)}}
+.discret:active{background:var(--voile-bleu)}
+footer{box-shadow:inset 0 2px 0 0 var(--bleu),inset 0 -1px 0 0 var(--trait);padding:2rem 0 1rem;
+font-size:.875rem}
+footer p{max-width:78rem;margin:0 auto;padding:0 1.5rem}
+@media (min-width:48em){.visite.deux{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);
+grid-template-rows:auto 1fr;column-gap:2rem;row-gap:1rem}
+.deux>section:first-child,.deux figure{display:contents}
+.deux .cadre{grid-column:1;grid-row:1/3}.suivi{grid-column:2;grid-row:1}
+.deux figcaption{grid-column:2;grid-row:2;align-self:end;min-height:0;padding:0}}
+@media (min-width:62em){.vague{padding:4rem 0 4.5rem}}
+@media (max-width:47.99em){.suivi{order:-1}.panneau{padding:2rem}.visite{padding:1.5rem;gap:1rem}
+.acces{padding:2rem 1rem}.salle{padding:0 1rem}.chapo{margin-bottom:1.5rem;font-size:1.125rem;
+line-height:1.75rem}h1{font-size:1.5rem;line-height:2rem}.nom{font-size:1.125rem;line-height:1.5rem}
+.entete>div{padding:.75rem 1rem}.cadre{max-height:none}
+.etapes{display:flex;flex-wrap:wrap;gap:0 .875rem;font-size:.875rem}}
 @media (prefers-reduced-motion:reduce){
-main{animation:none}
-.verre use{animation:none;opacity:.8}
-.coeur{animation:none;opacity:.9}
-button,.bouton{transition:none}
+.acces,.salle{animation:none}
+.etapes [aria-current]::after{animation:none;opacity:0}
 .cadre img,figcaption{transition:none}
 }
 """
-
-
-#: A small rose window beside the title. One pane, pointing up, in a window centred on (0, 0).
-PANE = '<defs><path id="a" d="M-11-44-23-80A24 24 0 0 1 23-80L11-44Z"/></defs>'
-GLASS = ("#2f4bdc", "#e1000f", "#f2b632", "#2f4bdc", "#e1000f", "#17a673")
-
-
-def rose() -> str:
-    """Each pane lights in turn, around the ring: a CSS animation of opacity only, so it goes
-    on while a poll fails or the page waits for the function."""
-    turns = [f'<use href="#a" transform="rotate({n * 30})"' for n in range(12)]
-    lead = "".join(f"{use}/>" for use in turns)
-    glass = "".join(
-        f'{use} fill="{GLASS[n % 6]}" style="animation-delay:{(n - 12) * 0.6:.1f}s"/>'
-        for n, use in enumerate(turns)
-    )
-    return (
-        '<svg viewBox="-104 -104 208 208" aria-hidden="true" focusable="false">'
-        f'{PANE}<g class="plomb">{lead}<circle r="30"/></g>'
-        f'<g class="verre"><g class="anneau">{glass}</g></g>'
-        '<circle class="coeur" r="30" fill="#f2b632"/></svg>'
-    )
-
-
-MARK = (
-    '<svg viewBox="-104 -104 208 208" aria-hidden="true" focusable="false">'
-    '<circle r="100" fill="#000091"/><circle r="62" fill="none" stroke="#fff" stroke-width="10"/>'
-    '<circle r="22" fill="#fff"/></svg>'
+ARROW = (
+    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16.17 13H4v-2h12.17'
+    'l-5.36-5.36 1.41-1.42L20 12l-7.78 7.78-1.41-1.42z"/></svg>'
+)
+#: The site's words, in its header and at the foot of its pages.
+HEADER = (
+    '<header class="entete" role="banner"><div><span class="signe"></span><div>'
+    '<p class="nom">Miroir<span class="badge">Prototype</span></p>'
+    '<p class="devise">Retrouver une œuvre ou un monument à partir d’une photo</p>'
+    "</div></div></header>"
+)
+FOOTER = (
+    '<footer role="contentinfo"><p><strong>Miroir est un prototype</strong>, pas un service '
+    "officiel. Notices et images : "
+    '<a href="https://pop.culture.gouv.fr/" target="_blank" rel="noopener noreferrer" '
+    'title="Plateforme ouverte du patrimoine, nouvelle fenêtre">Plateforme ouverte du patrimoine '
+    "(POP)</a>, ministère de la Culture, en données ouvertes. Les droits des images restent ceux "
+    "indiqués sur chaque notice.</p></footer>"
+)
+#: The site's invitation, on the form that starts it.
+ACCESS = (
+    "<p>Miroir est un prototype en cours d’essai. Il est ouvert aux personnes invitées, avec le "
+    "mot de passe qui leur a été remis.</p>"
 )
 
 BUTTON_FORM = '<form method="post" action="/allumer"><button type="submit">{button}</button></form>'
-FORM = """<form method="post" action="/">
+FORM = """<form method="post" action="/"{group}>
 <label for="password">Mot de passe</label>
 <input id="password" name="password" type="password" required autofocus
- autocomplete="current-password">
-<button type="submit">{button}</button>
+ autocomplete="current-password"{described}>
+{error}<button type="submit">{button}</button>
 </form>"""
-#: Polls `/etat` and changes the work. It never gives up on either, and never moves the rose:
+#: Polls `/etat` and changes the work. It never gives up on either, and nothing it does moves
+#: the pulse on the current stage:
 #: CSS does. A failed poll says so and tries again; a failed image goes to the next one. The
 #: next image loads only when its turn comes, and each work shows once before any shows again.
 SCRIPT = """(function () {
@@ -837,7 +870,8 @@ SCRIPT = """(function () {
   var works = JSON.parse(data.textContent);
   var figure = document.getElementById("vue");
   var caption = figure.querySelector("figcaption");
-  var link = document.getElementById("titre");
+  var heading = document.getElementById("titre");
+  var link = document.getElementById("lien");
   var detail = document.getElementById("detail");
   var credit = document.getElementById("credit");
   var layers = figure.querySelectorAll("img");
@@ -855,7 +889,7 @@ SCRIPT = """(function () {
     }
   }
   function words(work) {
-    link.textContent = work.title;
+    heading.textContent = work.title;
     link.href = work.url;
     detail.textContent = [work.by, work.place, work.date].filter(Boolean).join(" · ");
     credit.textContent = work.credit;
@@ -923,16 +957,21 @@ def page(
     script: bool = False,
     main: str = "",
 ) -> Answer:
-    """A page. With `main`, the attributes of its `<main>`, the body holds its own title."""
-    content = body if main else f"<h1>{html.escape(title)}</h1>{body}"
+    """A page. Its content sits in the panel of the site's login page; with `main`, the attributes
+    of its `<main>`, the body is the whole of it."""
+    content = (
+        body
+        if main
+        else f'<div class="acces"><div class="panneau"><h1>{html.escape(title)}</h1>{body}'
+        "</div></div>"
+    )
     text = (
         '<!doctype html><html lang="fr"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="robots" content="noindex, nofollow">'
         '<meta name="theme-color" content="#000091">'
         f"{head}<title>{html.escape(title)} · Miroir</title><style>{STYLE}</style></head>"
-        f"<body><header>{MARK}<div><strong>Miroir</strong>"
-        "<span>Retrouver une œuvre ou un monument à partir d’une photo</span></div></header>"
-        f"<main {main}>{content}</main>"
+        f'<body>{HEADER}<main {main}id="attente">{content}</main>{FOOTER}'
         f"{f'<script>{SCRIPT}</script>' if script else ''}</body></html>"
     )
     return Answer(status, text.encode(), script=script)
@@ -942,20 +981,29 @@ def _refresh(url: str, seconds: int) -> str:
     return f'<meta http-equiv="refresh" content="{seconds};url={html.escape(url, quote=True)}">'
 
 
-def _start(*, trusted: bool, button: str) -> str:
+def _start(*, trusted: bool, button: str, error: str = "") -> str:
     """The form that starts the site: a visitor who gave the password just now only clicks."""
-    return (BUTTON_FORM if trusted else FORM).format(button=button)
+    label = f"{button}{ARROW}"
+    if trusted:
+        return BUTTON_FORM.format(button=label)
+    note = (
+        f'<p class="erreur" id="souci-mdp" role="alert">{html.escape(error)}</p>' if error else ""
+    )
+    return FORM.format(
+        button=label,
+        error=note,
+        group=' class="en-erreur"' if error else "",
+        described=' aria-describedby="souci-mdp"' if error else "",
+    )
 
 
 def off_page(error: str = "", *, status: int = 200, trusted: bool = False) -> Answer:
-    note = f'<p class="error" role="alert">{html.escape(error)}</p>' if error else ""
-    ask = "Allumez-le" if trusted else "Entrez le mot de passe pour l’allumer"
-    text = (
-        "<p>Le site de démonstration reste éteint entre deux visites. "
-        f"{ask} : cela prend environ 5 minutes.</p>"
-    )
-    start = _start(trusted=trusted, button="Allumer le site")
-    return page("Allumer Miroir", f"{text}{note}{start}", status=status)
+    wait = "<p>Le site reste éteint entre deux visites : il s’allume en environ 5 minutes.</p>"
+    if trusted:
+        start = _start(trusted=True, button="Allumer le site")
+        return page("Allumer le site", f"{wait}{start}", status=status)
+    start = _start(trusted=False, button="Se connecter", error=error)
+    return page("Accès réservé", f"{ACCESS}{wait}{start}", status=status)
 
 
 def _gallery(art: Sequence[Mapping[str, str]], first: int) -> str:
@@ -968,13 +1016,14 @@ def _gallery(art: Sequence[Mapping[str, str]], first: int) -> str:
         f'<img class="vue" src="/oeuvres/{html.escape(work["image"], quote=True)}.jpg" '
         f'alt="{html.escape(work["alt"], quote=True)}" fetchpriority="high"><img alt="">'
         "</div><figcaption>"
-        f'<a id="titre" href="{html.escape(work["url"], quote=True)}" target="_blank" '
-        f'rel="noopener noreferrer">{html.escape(work["title"])}</a>'
+        f'<strong id="titre">{html.escape(work["title"])}</strong>'
         f'<span id="detail">{html.escape(detail)}</span>'
         f'<span id="credit">{html.escape(work["credit"])}</span>'
+        f'<div class="pied-oeuvre"><a id="lien" href="{html.escape(work["url"], quote=True)}" '
+        'target="_blank" rel="noopener noreferrer" title="Voir sur POP, nouvelle fenêtre">'
+        "Voir sur POP</a>"
+        '<button class="discret" id="suivante" type="button" hidden>Œuvre suivante</button></div>'
         "</figcaption></figure>"
-        '<div class="ligne"><button class="discret" id="suivante" type="button" hidden>'
-        "Œuvre suivante</button></div>"
         f'<script type="application/json" id="oeuvres" data-first="{first}">{data}</script>'
     )
 
@@ -993,31 +1042,30 @@ def waiting_page(
     )
     duree = "" if waited is None else f"Attente : {waited // 60} min."
     suivi = (
-        f'<section class="suivi"><div class="titre"><div class="rose">{rose()}</div>'
-        "<h1>Le site s’allume</h1></div>"
+        '<section class="suivi" aria-label="Avancement">'
         f'<p class="annonce" id="annonce" role="status" aria-live="polite">{STILL[stage]}.</p>'
         f'<ol class="etapes">{steps}</ol>'
-        f'<p class="quiet"><span id="duree">{duree}</span> '
-        "D’habitude, environ 5 minutes. Vous irez au site tout seul.</p>"
-        '<p class="quiet" id="souci" role="status"></p>'
-        f'<p class="quiet" id="tard" data-after="{LONG_WAIT_S:.0f}"'
+        f'<p class="calme"><span id="duree">{duree}</span> D’habitude, environ 5 minutes.</p>'
+        '<p class="calme" id="souci" role="status"></p>'
+        f'<p class="calme" id="tard" data-after="{LONG_WAIT_S:.0f}"'
         f"{'' if waited is not None and waited > LONG_WAIT_S else ' hidden'}>"
-        "C’est plus long que prévu. Vous pouvez prévenir le porteur du projet.</p>"
-        '<p class="promesse">En attendant, quelques œuvres parmi plus de 2 millions d’images '
-        "du patrimoine français. Les liens s’ouvrent dans un nouvel onglet.</p></section>"
+        "C’est plus long que prévu. Vous pouvez prévenir le porteur du projet.</p></section>"
     )
-    gallery = f"<section>{_gallery(art, first)}</section>" if art else ""
+    gallery = f'<section aria-label="Œuvres">{_gallery(art, first)}</section>' if art else ""
+    panel = "panneau visite deux" if art else "panneau visite"
+    body = (
+        '<section class="vague"><div class="salle"><h1>Le site s’allume</h1>'
+        '<p class="chapo">Vous irez au site tout seul. En attendant, quelques œuvres de la '
+        "Plateforme ouverte du patrimoine.</p>"
+        f'<div class="{panel}">{gallery}{suivi}</div></div></section>'
+    )
     head = (
         _refresh("/entrer", 0)
         if stage == "ready"
         else f"<noscript>{_refresh('/attente', RELOAD_S)}</noscript>"
     )
-    attributes = (
-        f'class="salle" id="attente" data-stage="{stage}" data-waited="{waited or ""}"'
-        if art
-        else f'id="attente" data-stage="{stage}" data-waited="{waited or ""}"'
-    )
-    return page("Le site s’allume", f"{gallery}{suivi}", head=head, script=True, main=attributes)
+    attributes = f'data-stage="{stage}" data-waited="{waited or ""}" '
+    return page("Le site s’allume", body, head=head, script=True, main=attributes)
 
 
 REFUSED_PAGES = {
@@ -1073,6 +1121,7 @@ class Pages:
         self._art = art
         self._art_folder = art_folder
         self._art_names = {f"/{ART_FOLDER}/{work['image']}.jpg" for work in art}
+        self._font_names = {f"/{FONT_FOLDER}/{name}" for name in FONTS}
 
     def _trusted(self, header: str) -> bool:
         """The browser gave the password in the last hour."""
@@ -1118,7 +1167,9 @@ class Pages:
         if route is not None:
             return route()
         if method == "GET" and path in self._art_names:
-            return self._image(path)
+            return self._file(path, "image/jpeg")
+        if method == "GET" and path in self._font_names:
+            return self._file(path, "font/woff2")
         text = '<p>Cette adresse n’existe pas.</p><p><a class="bouton" href="/">Revenir</a></p>'
         return page("Page introuvable", text, status=404)
 
@@ -1142,15 +1193,14 @@ class Pages:
         since = self.waker.waiting_since()
         return waiting_page(STAGES[status], since, self._clock(), self._art, first)
 
-    def _image(self, path: str) -> Answer:
-        """Only the names in the notes reach the disk. A browser keeps it: it never changes."""
-        name = path.rsplit("/", 1)[1]
+    def _file(self, path: str, kind: str) -> Answer:
+        """Only the names set above reach the disk. A browser keeps it: it never changes."""
         try:
             assert self._art_folder is not None
-            data = (self._art_folder / name).read_bytes()
+            data = (self._art_folder.parent / path.lstrip("/")).read_bytes()
         except (AssertionError, OSError):
             return Answer(404)
-        return Answer(200, data, content_type="image/jpeg", cache=ART_CACHE, binary=True)
+        return Answer(200, data, content_type=kind, cache=ART_CACHE, binary=True)
 
     def _state(self) -> Answer:
         """For the waiting page's script. The pass never goes here: it comes from `/entrer`."""
@@ -1186,9 +1236,9 @@ class Pages:
 
 # --- the function ------------------------------------------------------------------------------
 
-#: Nothing loads and nothing runs, but for one script on the waiting page.
+#: Nothing loads and nothing runs, but for the fonts, and one script on the waiting page.
 POLICY = (
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+    "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; "
     "base-uri 'none'; frame-ancestors 'none'"
 )
 SCRIPT_POLICY = f"{POLICY}; script-src 'sha256-{SCRIPT_HASH}'; connect-src 'self'; img-src 'self'"

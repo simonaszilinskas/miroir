@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from miroir.config import Settings
+from miroir.config import WEB_UI_BUILD, Settings
 from miroir.jobs import wake_server
 from miroir.jobs.bulk import FULL_PREFIX
 from miroir.jobs.demo import (
@@ -122,12 +122,16 @@ def art_names() -> list[str]:
 
 
 def wake_zip(settings: Settings) -> bytes:
-    """The function's code: its file, named as `HANDLER` says, with the notes on the works and
-    their small images. Images stay out of git: they come from `prepare_art`."""
+    """The function's code: its file, named as `HANDLER` says, with the notes on the works, their
+    small images and the site's fonts. Those stay out of git: `prepare_art` and `make ui`."""
     here = Path(wake_server.__file__).parent
     missing = [n for n in art_names() if not (settings.wake_art_dir / n).is_file()]
     if missing:
         msg = f"{len(missing)} work(s) have no image: run `uv run miroir demo wake-art`"
+        raise RuntimeError(msg)
+    fonts = WEB_UI_BUILD / "dsfr" / "fonts"
+    if any(not (fonts / name).is_file() for name in wake_server.FONTS):
+        msg = "the site's fonts are not there: run `make ui`"
         raise RuntimeError(msg)
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -136,6 +140,9 @@ def wake_zip(settings: Settings) -> bytes:
         for name in art_names():
             data = (settings.wake_art_dir / name).read_bytes()
             archive.writestr(f"{wake_server.ART_FOLDER}/{name}", data, zipfile.ZIP_STORED)
+        for name in wake_server.FONTS:
+            data = (fonts / name).read_bytes()
+            archive.writestr(f"{wake_server.FONT_FOLDER}/{name}", data, zipfile.ZIP_STORED)
     return out.getvalue()
 
 
