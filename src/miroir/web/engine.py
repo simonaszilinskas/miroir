@@ -616,10 +616,12 @@ def final_a3(
     *,
     mask: NDArray[np.bool_],
     timings: dict[str, float],
+    size: int | None = None,
 ) -> Floats:
     """Each image's MegaLoc score from its stored cosine `a3`: exact on the shortlist, lifted by
-    its best crop. `a3_full` is the whole unit query; `mask` the images left. The site's
-    searches and `miroir.web.measure` both end here."""
+    its best crop. `a3_full` is the whole unit query; `mask` the images left; `size` the
+    shortlist (`store.SHORTLIST` by default). The site's searches and `miroir.web.measure` both
+    end here."""
     crop_rows: NDArray[np.int64] | None = None
     crop_scores: Floats | None = None
     if crops is not None:
@@ -629,7 +631,7 @@ def final_a3(
         timings["crops"] = _ms(tick)
     tick = time.monotonic()
     if exact is not None:
-        a3 = shortlist_cosines(exact, a3_full, a7, a3, extra=crop_rows)
+        a3 = shortlist_cosines(exact, a3_full, a7, a3, size, extra=crop_rows)
     if crops is not None and crop_rows is not None and crop_scores is not None:
         weight = np.float32(crops.rule.weight)
         a3[crop_rows] = np.maximum(a3[crop_rows], weight * crop_scores[crop_rows])
