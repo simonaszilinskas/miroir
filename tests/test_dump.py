@@ -201,11 +201,27 @@ def test_web_links_stay_whole(settings: Settings, tmp_path: Path) -> None:
     assert found["J1"].images[0].url == url.replace(" ", "%20")
 
 
-def test_a_new_record_without_the_image_mark_is_left_out(
+def test_a_record_marked_without_image_stays_when_it_lists_one(
     settings: Settings, tmp_path: Path
 ) -> None:
-    found = build(settings, tmp_path, {"memoire": [memoire("AP1", CONTIENT_IMAGE="non")]})
-    assert not found
+    # The mark is wrong for such records: POP's pages show their photos.
+    marked = memoire("AP1", CONTIENT_IMAGE="non")
+    empty: dict[str, object] = {"REF": "AP2", "CONTIENT_IMAGE": "non", "DIFF": ""}
+    found = build(settings, tmp_path, {"memoire": [marked, empty]})
+    assert set(found) == {"AP1"}
+
+
+def test_files_listed_from_the_bucket_join_a_record_with_no_address(
+    settings: Settings, tmp_path: Path
+) -> None:
+    doc = {"REF": "PM9", "CONTIENT_IMAGE": "oui", "TITR": "Croix", "IMG": [], "MEMOIRE": []}
+    dump = write_zip(tmp_path / "dump.zip", {"palissy": [doc]})
+    build_dump(
+        settings, dump, *old_tables(settings, []), bucket_files={"PM9": ["palissy/PM9/a.jpg"]}
+    )
+    record = read_records(settings.dump_records_parquet, settings.dump_images_parquet)[0]
+    assert [i.url for i in record.images] == [asset_url("palissy/PM9/a.jpg")]
+    assert not record.publishable  # its own bucket file has no rights source
 
 
 def test_existing_ids_and_text_stay_and_new_files_are_added(

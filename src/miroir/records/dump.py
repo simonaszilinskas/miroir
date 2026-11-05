@@ -23,7 +23,7 @@ import struct
 import unicodedata
 import zipfile
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import fields, replace
 from pathlib import Path
 from typing import cast
@@ -286,11 +286,12 @@ def _flush(  # noqa: PLR0917 (one call site)
     writer: RecordsWriter,
     counts: Counter[str],
     memoire_open: set[str],
+    bucket_files: Mapping[str, list[str]],
 ) -> None:
     refs = [str(raw.get("REF", "")) for raw in batch]
     olds = held.pick(refs)
     out: list[Record] = []
-    for raw, ref in zip(batch, refs, strict=True):
+    for line, ref in zip(batch, refs, strict=True):
         counts["read"] += 1
         if not ref:
             counts["no_ref"] += 1
@@ -300,9 +301,10 @@ def _flush(  # noqa: PLR0917 (one call site)
             continue
         seen.add(ref)
         old = olds.get(ref)
-        if old is None and raw.get("CONTIENT_IMAGE") != "oui":
-            counts["no_image_mark"] += 1
-            continue
+        raw = line
+        if ref in bucket_files:
+            raw = {**line, "IMG": bucket_files[ref]}
+            counts["found_in_the_bucket"] += 1
         result = map_record(collection, _with_held_paths(raw, fmap, old) if old else raw, fmap)
         for skip in result.image_skips:
             counts[f"skip_image:{skip}"] += 1
@@ -346,9 +348,15 @@ def _keep_the_rest(
 
 
 def build_dump(
-    settings: Settings, dump: Path, records_path: Path, images_path: Path
+    settings: Settings,
+    dump: Path,
+    records_path: Path,
+    images_path: Path,
+    bucket_files: Mapping[str, list[str]] | None = None,
 ) -> dict[str, object]:
-    """Write the dump tables from the zip and the `pop-all` tables; returns the counts."""
+    """Write the dump tables from the zip and the `pop-all` tables; returns the counts.
+    `bucket_files` gives, by ref, files found in POP's bucket for records with no address."""
+    listed = bucket_files or {}
     held = Held(records_path, images_path)
     logger.info("held: %d records, %d image rows", held.records.num_rows, held.images.num_rows)
     with zipfile.ZipFile(dump) as archive:
@@ -378,15 +386,26 @@ def build_dump(
                         writer,
                         counts,
                         memoire_open,
+                        listed,
                     )
                     batch = []
                     logger.info("%s: %d read", base, counts["read"])
-            _flush(batch, collection, fmaps[collection], held, seen, writer, counts, memoire_open)
+            _flush(
+                batch,
+                collection,
+                fmaps[collection],
+                held,
+                seen,
+                writer,
+                counts,
+                memoire_open,
+                listed,
+            )
             report[base] = dict(sorted(counts.items()))
             logger.info("%s: %s", base, report[base])
         bases = {c.value for c, base in DUMP_ORDER if base in present}
         report["kept_without_the_dump"] = _keep_the_rest(held, seen, writer, bases)
-    report["not_in_the_zip"] = [base for _, base in DUMP_ORDER if base not in present]
+    report["not_in_the_zip"] = ["enluminures", *(b for _, b in DUMP_ORDER if b not in present)]
     path = settings.dump_dir / "report.json"
     path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return report

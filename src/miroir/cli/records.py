@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Annotated
 
@@ -43,13 +44,21 @@ def records_add(
 @app.command("build-dump")
 def records_build_dump(
     dump: Annotated[Path, typer.Option(help="The ministry's zip. Read only, never extracted.")],
+    bucket_files: Annotated[
+        Path | None, typer.Option(help="JSON with `found`: ref to files in POP's bucket.")
+    ] = None,
 ) -> None:
     """Build full-dump/ tables from the ministry's POP dump and the pop-all tables."""
     from miroir.records.dump import build_dump  # noqa: PLC0415
 
     settings = get_settings()
     tables = settings.scaleway_dir / "pop-all-tables"
-    report = build_dump(settings, dump, tables / "records.parquet", tables / "images.parquet")
+    found: dict[str, list[str]] = (
+        json.loads(bucket_files.read_text(encoding="utf-8"))["found"] if bucket_files else {}
+    )
+    report = build_dump(
+        settings, dump, tables / "records.parquet", tables / "images.parquet", found
+    )
     for key, value in report.items():
         typer.echo(f"{key}: {value}")
 

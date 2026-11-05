@@ -232,13 +232,16 @@ def scw_dump_lists(
     stored: Annotated[Path, typer.Option(help="File ids already in the bucket, one a line.")],
     *,
     upload: Annotated[bool, typer.Option(help="Send the lists to the images bucket.")] = False,
+    held: Annotated[
+        Path | None, typer.Option(help="Rows whose file stays; default: the pop-all run's.")
+    ] = None,
 ) -> None:
     """What the dump tables still need, one list per kind of host."""
     from miroir.jobs.dump_lists import build_lists, upload_lists  # noqa: PLC0415
 
     settings = get_settings()
-    held = frozenset(stored.read_text(encoding="utf-8").split())
-    report = build_lists(settings, settings.scaleway_dir / "image-files.parquet", held)
+    have = frozenset(stored.read_text(encoding="utf-8").split())
+    report = build_lists(settings, held or settings.scaleway_dir / "image-files.parquet", have)
     typer.echo(json.dumps(report, indent=2, ensure_ascii=False))
     if upload:
         for key in upload_lists(settings):
