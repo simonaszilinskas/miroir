@@ -45,7 +45,7 @@ def test_money_caps_may_be_lowered_but_not_raised(monkeypatch: pytest.MonkeyPatc
     with pytest.raises(ValueError, match="reserve"):
         Settings()
     monkeypatch.delenv("MIROIR_BUDGET_RESERVE_USD")
-    monkeypatch.setenv("MIROIR_SCW_BUDGET_EUR", "100")
+    monkeypatch.setenv("MIROIR_SCW_BUDGET_EUR", "201")
     with pytest.raises(ValueError, match="scw_budget_eur"):
         Settings()
 
