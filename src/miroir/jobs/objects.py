@@ -5,6 +5,7 @@
 | `<prefix>-weights` | `miroir-weights` | Hugging Face and torch hub caches (`hf/`, `torch/`) |
 | `<prefix>-images` | `miroir-images` | POP images at 512 px, `512-v2/<id[:2]>/<id>.jpg` |
 | `<prefix>-index` | `miroir-web-index` | The website's index bundles, `<name>/<file>` |
+| `<prefix>-wake` | | The wake page's journal and budget (`miroir.jobs.wake_server`) |
 
 The GPU machine mirrors a bucket into a local folder (`config.WEIGHTS_MOUNT`, ...), so the
 model code reads plain files, and sends new files back when a call ends.
@@ -42,6 +43,7 @@ class Bucket(StrEnum):
     WEIGHTS = "weights"
     IMAGES = "images"
     INDEX = "index"
+    WAKE = "wake"
 
 
 def bucket_name(settings: Settings, bucket: Bucket) -> str:

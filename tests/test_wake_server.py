@@ -29,12 +29,14 @@ from miroir.jobs.wake_server import (
     Budget,
     Handler,
     NoAnswerError,
+    ObjectStore,
     Pages,
     RefusedError,
     Scaleway,
     Seen,
     Session,
     Status,
+    StorageError,
     Target,
     Waker,
     read_budget,
@@ -616,3 +618,91 @@ def test_a_network_failure_says_nothing_of_the_key(monkeypatch: pytest.MonkeyPat
     with pytest.raises(NoAnswerError) as caught:
         Scaleway("clef", "fr-par-2", "s1").look()
     assert "clef" not in str(caught.value)
+
+
+# --- Object Storage ----------------------------------------------------------------------------
+
+#: 2026-11-05 12:00:00 UTC. The signatures below come from botocore, for these same requests.
+SIGNED_AT = 1793880000.0
+
+
+def store() -> ObjectStore:
+    return ObjectStore(
+        "SCWACCESS", "clef-secrete", "fr-par", "miroir-wake", clock=lambda: SIGNED_AT
+    )
+
+
+def http_error(status: int, body: bytes) -> HTTPError:
+    return HTTPError("https://x", status, "no", cast("Message", {}), BytesIO(body))
+
+
+def test_a_read_is_signed_as_boto_signs_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests: list[wake_server.Request] = []
+
+    def urlopen(request: wake_server.Request, timeout: float) -> Reply:
+        assert timeout > 0
+        requests.append(request)
+        return Reply(b"du contenu")
+
+    monkeypatch.setattr(wake_server, "urlopen", urlopen)
+    assert store().read("wakes.jsonl") == b"du contenu"
+    request = requests[0]
+    assert request.full_url == "https://miroir-wake.s3.fr-par.scw.cloud/wakes.jsonl"
+    assert request.get_method() == "GET"
+    assert request.get_header("X-amz-date") == "20261105T120000Z"
+    authorization = str(request.get_header("Authorization"))
+    assert authorization == (
+        "AWS4-HMAC-SHA256 Credential=SCWACCESS/20261105/fr-par/s3/aws4_request, "
+        "SignedHeaders=host;x-amz-content-sha256;x-amz-date, "
+        "Signature=22023fdde599d3a403348d44bdccb56e04345fee09f72bb97e0fc7576f3e99cd"
+    )
+
+
+def test_a_write_is_signed_as_boto_signs_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests: list[wake_server.Request] = []
+
+    def urlopen(request: wake_server.Request, timeout: float) -> Reply:
+        assert timeout > 0
+        requests.append(request)
+        return Reply(b"")
+
+    monkeypatch.setattr(wake_server, "urlopen", urlopen)
+    store().write("budget.json", b'{"a": 1}')
+    request = requests[0]
+    assert request.get_method() == "PUT"
+    assert request.data == b'{"a": 1}'
+    assert str(request.get_header("Authorization")).endswith(
+        "Signature=79a53f89422f5712cde1e64c28f215dcd990c2389f1a2ae2e74a8d904c0ef02d"
+    )
+
+
+def test_a_file_that_is_not_there_reads_as_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    def urlopen(*_: object, **__: object) -> Reply:
+        raise http_error(404, b"<Error><Code>NoSuchKey</Code></Error>")
+
+    monkeypatch.setattr(wake_server, "urlopen", urlopen)
+    assert store().read("wakes.jsonl") is None
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        http_error(404, b"<Error><Code>NoSuchBucket</Code></Error>"),
+        http_error(403, b"<Error><Code>AccessDenied</Code></Error>"),
+        http_error(503, b""),
+        URLError("down"),
+        TimeoutError(),
+    ],
+)
+def test_a_store_that_fails_is_never_taken_for_an_empty_one(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    def urlopen(*_: object, **__: object) -> Reply:
+        raise failure
+
+    monkeypatch.setattr(wake_server, "urlopen", urlopen)
+    with pytest.raises(StorageError) as caught:
+        store().read("wakes.jsonl")
+    assert "clef-secrete" not in str(caught.value)
+    with pytest.raises(StorageError):
+        store().write("wakes.jsonl", b"x")

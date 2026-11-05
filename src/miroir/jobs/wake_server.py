@@ -21,6 +21,7 @@ Nothing here logs the password or the key: requests are logged by method, path a
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import html
 import json
@@ -32,13 +33,13 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol, cast
 from urllib.error import HTTPError
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 from urllib.request import Request, urlopen
 
 logger = logging.getLogger(__name__)
@@ -67,6 +68,7 @@ LOOK_STARTING_S = 10.0
 RELOAD_S = 10
 API_TIMEOUT_S = 15.0
 SITE_TIMEOUT_S = 5.0
+STORE_TIMEOUT_S = 5.0
 #: Password attempts a minute, per address and for all addresses together.
 ATTEMPTS_PER_ADDRESS = 5
 ATTEMPTS_ALL = 30
@@ -249,6 +251,92 @@ def site_answers(url: str) -> bool:
             return response.status == 200
     except (OSError, ValueError):
         return False
+
+
+# --- Object Storage ----------------------------------------------------------------------------
+
+
+class StorageError(Exception):
+    """The store did not answer, or refused: what it holds is unknown."""
+
+
+class Store(Protocol):
+    def read(self, name: str) -> bytes | None: ...
+    def write(self, name: str, data: bytes) -> None: ...
+
+
+class ObjectStore:
+    """One bucket through the S3 API. A missing file reads as None; anything else that goes
+    wrong raises, so a store that is down is never taken for an empty one. The secret key signs
+    requests and is sent nowhere."""
+
+    def __init__(
+        self,
+        access_key: str,
+        secret_key: str,
+        region: str,
+        bucket: str,
+        *,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._access_key = access_key
+        self._secret_key = secret_key
+        self._region = region
+        self._host = f"{bucket}.s3.{region}.scw.cloud"
+        self._clock = clock
+
+    def _signed(self, method: str, path: str, data: bytes) -> dict[str, str]:
+        """AWS Signature Version 4, with the three headers S3 needs."""
+        stamp = datetime.fromtimestamp(self._clock(), UTC).strftime("%Y%m%dT%H%M%SZ")
+        day = stamp[:8]
+        digest = hashlib.sha256(data).hexdigest()
+        names = "host;x-amz-content-sha256;x-amz-date"
+        headers = f"host:{self._host}\nx-amz-content-sha256:{digest}\nx-amz-date:{stamp}\n"
+        canonical = "\n".join((method, path, "", headers, names, digest))
+        scope = f"{day}/{self._region}/s3/aws4_request"
+        wanted = hashlib.sha256(canonical.encode()).hexdigest()
+        to_sign = "\n".join(("AWS4-HMAC-SHA256", stamp, scope, wanted))
+        key = f"AWS4{self._secret_key}".encode()
+        for part in (day, self._region, "s3", "aws4_request"):
+            key = hmac.new(key, part.encode(), hashlib.sha256).digest()
+        signature = hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest()
+        return {
+            "x-amz-content-sha256": digest,
+            "x-amz-date": stamp,
+            "Authorization": (
+                f"AWS4-HMAC-SHA256 Credential={self._access_key}/{scope}, "
+                f"SignedHeaders={names}, Signature={signature}"
+            ),
+        }
+
+    def _call(self, method: str, name: str, data: bytes = b"") -> bytes:
+        path = f"/{quote(name)}"
+        request = Request(
+            f"https://{self._host}{path}",
+            data=data if method == "PUT" else None,
+            headers=self._signed(method, path, data),
+            method=method,
+        )
+        with urlopen(request, timeout=STORE_TIMEOUT_S) as response:  # noqa: S310
+            return cast("bytes", response.read())
+
+    def read(self, name: str) -> bytes | None:
+        try:
+            return self._call("GET", name)
+        except HTTPError as err:
+            if err.code == 404 and b"NoSuchKey" in err.read():
+                return None
+            raise StorageError(f"storage answered {err.code}") from None
+        except (OSError, ValueError) as err:
+            raise StorageError(type(err).__name__) from None
+
+    def write(self, name: str, data: bytes) -> None:
+        try:
+            self._call("PUT", name, data)
+        except HTTPError as err:
+            raise StorageError(f"storage answered {err.code}") from None
+        except (OSError, ValueError) as err:
+            raise StorageError(type(err).__name__) from None
 
 
 # --- what the page knows and does -------------------------------------------------------------
