@@ -161,6 +161,16 @@ def eval_cpu_index() -> None:
     typer.echo(f"written to {run_trial(get_settings())}")
 
 
+@app.command("caption-hosted")
+def eval_caption_hosted(
+    max_usd: Annotated[float, typer.Option(help="Stop before spending more.")] = 0.5,
+) -> None:
+    """T1 prints of publishable records read by the hosted model: at most 20, paid."""
+    from miroir.eval.hosted_caption import run_hosted  # noqa: PLC0415
+
+    typer.echo(f"written to {run_hosted(get_settings(), max_usd=max_usd)}")
+
+
 @app.command("compare")
 def eval_compare(
     a: Annotated[Path, typer.Argument(help="Result file of run a.")],

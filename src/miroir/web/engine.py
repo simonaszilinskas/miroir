@@ -24,7 +24,7 @@ from miroir.eval.bm25 import Bm25, record_text
 from miroir.images.colour import chroma_spread
 from miroir.images.fetch import JPEG_QUALITY, LONG_SIDE
 from miroir.images.mount import Picture, cut_picture, picture_in
-from miroir.images.upload import open_photo, open_upload
+from miroir.images.upload import UnreadablePhotoError, open_photo, open_upload
 from miroir.web import ranking
 from miroir.web.archive import SITE_ARCHIVE, ArchiveRule, CaptionReader, gazetteer
 from miroir.web.catalog import (
@@ -39,6 +39,7 @@ from miroir.web.catalog import (
     read_catalog,
 )
 from miroir.web.crops import CropIndex, CropStore, has_crops, read_crops
+from miroir.web.hosted_caption import CaptionReading, HostedCaptions
 from miroir.web.levels import (
     LEVEL_LABELS,
     LEVELS_FILE,
@@ -165,6 +166,9 @@ class SearchRequest:
     """Measurement only (not in the API): the photo's stored (EmbeddingGemma 2, MegaLoc)
     vectors, used instead of running the models on it (the offline agent,
     `miroir.eval.offline`)."""
+    reading: CaptionReading | None = None
+    """Not in the API: the caption already read, away from the search thread
+    (`miroir.web.serial_search`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,6 +227,8 @@ class SearchResponse:
     """The caption was read from the photo in this search (not given by the person)."""
     caption_place: str | None = None
     """The commune the caption names, as the index writes it; buildings near it rank higher."""
+    caption_sent_to: str | None = None
+    """The outside model the photo went to, to read its caption; the page says so."""
 
 
 class Engine:
@@ -338,7 +344,25 @@ class Engine:
             caption=archive.caption or None,
             caption_read=archive.read,
             caption_place=None if place is None else place.label,
+            caption_sent_to=archive.sent_to,
         )
+
+    def print_to_read(self, request: SearchRequest) -> Picture | None:
+        """The print on a card whose caption an outside model should read before the search.
+        Cheap: no model. An unreadable photo gives None, and `search` then says what is wrong."""
+        unread = request.caption is None and request.mount and request.reading is None
+        if request.image is None or not unread or not isinstance(self.captions, HostedCaptions):
+            return None
+        try:
+            return picture_in(open_upload(request.image))
+        except UnreadablePhotoError:
+            return None
+
+    def read_ahead(self, request: SearchRequest, picture: Picture) -> SearchRequest:
+        """`request` with its caption read: slow, and touches nothing the search thread owns."""
+        if request.image is None or not isinstance(self.captions, HostedCaptions):
+            return request
+        return replace(request, reading=self.captions.reading(request.image, picture))
 
     def photo_scores(self, request: SearchRequest) -> Floats:
         """Measurement: the photo's routed score per entity, as `search` ranks it before
@@ -426,11 +450,20 @@ class Engine:
         cut = cut_picture(opened.upright, picture) if picture and self.archive.crop else None
         query = prepare_upright(opened.upright) if cut is None else prepare_photo(cut)
         read = False
+        sent_to: str | None = None
         if request.caption is not None:
             caption = clean_caption(request.caption)
+        elif request.reading is not None:
+            caption, sent_to = request.reading.text, request.reading.sent_to
+            timings["caption"] = round(1000 * request.reading.seconds, 1)
+            read = True
         elif picture is not None and self.captions is not None:
             tick = time.monotonic()
-            caption = clean_caption(self.captions.read(request.image))
+            if isinstance(self.captions, HostedCaptions):
+                reading = self.captions.reading(request.image, picture)
+                caption, sent_to = reading.text, reading.sent_to
+            else:
+                caption = clean_caption(self.captions.read(request.image))
             timings["caption"] = _ms(tick)
             read = True
         else:
@@ -443,6 +476,7 @@ class Engine:
             caption=caption,
             read=read,
             place=place,
+            sent_to=sent_to,
         )
 
     # --- the two kinds of query ------------------------------------------------------------
@@ -669,6 +703,7 @@ class _Archive:
     caption: str = ""
     read: bool = False
     place: CaptionPlace | None = None
+    sent_to: str | None = None
 
 
 def _shares(picture: Picture) -> tuple[float, float, float, float]:

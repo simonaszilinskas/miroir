@@ -35,16 +35,12 @@ if TYPE_CHECKING:
     from miroir.remote.search import SearchService
     from miroir.web.chat import ChatService
     from miroir.web.engine import SearchRequest, SearchResponse
+    from miroir.web.serial_search import SerialSearch
     from miroir.web.toolsearch import ToolHits, ToolQuery
 
 logger = logging.getLogger(__name__)
 
-#: What the page says when the machine has no GPU (no GPU was free at power-on).
-CPU_NOTICE = (
-    "Mode dégradé : aucune carte graphique n’était libre, Miroir tourne sur un serveur sans. "
-    "Les recherches prennent quelques secondes de plus et la légende des tirages anciens "
-    "n’est pas lue."
-)
+CAPTION_DAYS = "caption-days.json"
 
 
 class InProcessBackend:
@@ -58,13 +54,17 @@ class InProcessBackend:
     def __init__(self, service: SearchService) -> None:
         self._service = service
         self._gpu = ThreadPoolExecutor(max_workers=1, thread_name_prefix="gpu")
+        self._searches: SerialSearch | None = None
 
     async def _on_gpu[T](self, work: Callable[[], T]) -> T:
         return await asyncio.get_running_loop().run_in_executor(self._gpu, work)
 
     async def search(self, request: SearchRequest) -> SearchResponse:
-        engine = self._service.engine
-        return await self._on_gpu(lambda: engine.search(request))
+        if self._searches is None:
+            from miroir.web.serial_search import SerialSearch  # noqa: PLC0415
+
+            self._searches = SerialSearch(self._service.engine, self._gpu)
+        return await self._searches.search(request)
 
     async def warm(self) -> None:
         return None  # the models are loaded before the site listens
@@ -81,16 +81,18 @@ def serve_site(settings: Settings, *, index: Path, state: Path, port: int) -> No
     import uvicorn  # noqa: PLC0415
 
     from miroir.remote.search import SearchService  # noqa: PLC0415
-    from miroir.web.app import create_app  # noqa: PLC0415
+    from miroir.web.app import create_app, site_notice  # noqa: PLC0415
     from miroir.web.chat import ChatService, FileSpend, Limits, ThumbSource, chat_model  # noqa: PLC0415
     from miroir.web.chatlog import FileChatLog  # noqa: PLC0415
+    from miroir.web.hosted_caption import hosted_captions  # noqa: PLC0415
     from miroir.web.publishable import PUBLISHABLE_FILE, read_publishable  # noqa: PLC0415
+    from miroir.web.vector_index import read_form  # noqa: PLC0415
     from miroir.web.visits import VisitMark  # noqa: PLC0415
 
     if settings.app_password is None or settings.session_secret is None:
         msg = "the site needs APP_PASSWORD and SESSION_SECRET in its environment"
         raise RuntimeError(msg)
-    service = SearchService(index)
+    service = SearchService(index, hosted_captions(settings, state / CAPTION_DAYS))
     catalog = service.engine.catalog
     backend = InProcessBackend(service)
     model = chat_model(settings)
@@ -119,7 +121,11 @@ def serve_site(settings: Settings, *, index: Path, state: Path, port: int) -> No
         session_key=settings.session_secret.get_secret_value().encode(),
         chat=None if model is None else chat,
         on_visit=VisitMark(state / LAST_VISIT).touch,
-        notice=CPU_NOTICE if service.degraded else None,
+        notice=site_notice(
+            gpu=not service.degraded,
+            form=read_form(index) is not None,
+            captions=service.engine.captions is not None,
+        ),
         rights=service.engine.rights,
     )
     if settings.mcp_tokens is not None:

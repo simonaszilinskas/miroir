@@ -172,6 +172,17 @@ def priced(answer: ChatAnswer, body: Mapping[str, JSON]) -> ChatAnswer:
     return replace(answer, cost_usd=usd)
 
 
+def caption_model(settings: Settings) -> ChatModel | None:
+    """The model that reads a print's caption: Mistral's own API first. Through OpenRouter the
+    same model spent its 3,000 tokens thinking and answered nothing, on 3 prints of 4
+    (2026-11-05); on Mistral's API it answers in about 6 s."""
+    if settings.mistral_api_key is not None:
+        return MistralModel(settings.mistral_api_key)
+    if settings.openrouter_api_key is not None:
+        return OpenRouterModel(settings.openrouter_api_key)
+    return None
+
+
 def chat_model(settings: Settings) -> ChatModel | None:
     """The conversation page's model: OpenRouter when OPENROUTER_API_KEY is set, else Mistral's
     own API when MISTRAL_API_KEY is, else None (no key, no conversation page)."""

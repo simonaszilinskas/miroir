@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
+from miroir.images.mount import Picture
 from miroir.jobs.openrouter import JSON, ChatAnswer, ToolCall
 from miroir.outlines import Outlines, fake_outlines
 from miroir.web.engine import (
@@ -28,6 +29,7 @@ from miroir.web.engine import (
     SearchResponse,
     load_engine,
 )
+from miroir.web.hosted_caption import MODEL_LABEL, CaptionReading, HostedCaptions
 from miroir.web.toolsearch import ToolHits, ToolQuery, ToolSearch
 
 Floats = NDArray[np.float32]
@@ -80,12 +82,15 @@ class NumpyGallery:
 FAKE_CAPTION = "BEAUNE (Côte-d'Or) Eglise Notre-Dame, façade ouest, porte centrale"
 
 
-class FakeCaptions:
-    """Reads the same made-up caption on every mounted print."""
+class FakeCaptions(HostedCaptions):
+    """Reads the same made-up caption on every mounted print, and calls nobody."""
 
-    def read(self, jpeg: bytes) -> str:
-        del jpeg
-        return FAKE_CAPTION
+    def __init__(self) -> None:
+        """No model, no cap."""
+
+    def reading(self, jpeg: bytes, picture: Picture | None = None) -> CaptionReading:
+        del jpeg, picture
+        return CaptionReading(FAKE_CAPTION, MODEL_LABEL)
 
 
 def fake_engine(directory: Path) -> Engine:

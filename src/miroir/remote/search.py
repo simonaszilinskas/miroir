@@ -185,26 +185,26 @@ class SearchService:
     gallery vectors (`load_search`), the outline finder and the caption reader.
 
     The reader loads last, alone: see `BackgroundCaptions.load_now`. Without a GPU it is left
-    out (Qwen3-VL 4B would take most of a minute per print on the CPU): prints are searched
-    without their caption, and `degraded` says so. Used by the demo machine's site
-    (`miroir.remote.site`) and by the job worker (`miroir web dev --scw`)."""
+    out (Qwen3-VL 4B would take most of a minute per print on the CPU): `hosted` reads captions
+    instead, and without it prints are searched without their caption. Used by the demo
+    machine's site (`miroir.remote.site`) and by the job worker (`miroir web dev --scw`)."""
 
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, hosted: CaptionReader | None = None) -> None:
         from miroir.caption import SITE_CAPTION_MODEL  # noqa: PLC0415
         from miroir.remote.caption import BackgroundCaptions  # noqa: PLC0415
 
         start = time.monotonic()
         self.degraded = DEVICE == "cpu"
-        """No GPU: slower searches, no caption reading."""
+        """No GPU: slower searches, and Qwen3-VL does not read captions."""
         self.outlines = OutlineFinder()
-        captions = (
+        local = (
             None
             if self.degraded
             else BackgroundCaptions(SITE_CAPTION_MODEL, MODEL_WAIT_S, start=False)
         )
-        self.engine = load_search(folder, captions)
-        if captions is not None:
-            captions.load_now()
+        self.engine = load_search(folder, local or hosted)
+        if local is not None:
+            local.load_now()
         # The conversation page's filters need every entity's facts (about 50 s on all of
         # POP). Gathered before the site listens: in a thread beside the first searches, it
         # held Python's lock and the first photo search took 27 s instead of 0.3 s.
