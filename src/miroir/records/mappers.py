@@ -102,16 +102,19 @@ def _rights(raw: RawRecord, code: str) -> str | None:
     return value.strip().lower() if isinstance(value, str) else None
 
 
+#: Mémoire `DIFF` values that allow reproduction. Empty is how POP writes no restriction.
+MEMOIRE_OPEN_RIGHTS = frozenset({"", "communication libre"})
+
+
 def _joconde_publishable(raw: RawRecord) -> bool:
     diffu = _rights(raw, "DIFFU")
     return diffu is not None and "non" not in {part.strip() for part in diffu.split(";")}
 
 
 def _memoire_publishable(raw: RawRecord) -> bool:
-    # DIFF values seen: "", "reproduction soumise à autorisation du titulaire ...",
-    # "communication libre, reproduction soumise à autorisation".
-    diff = _rights(raw, "DIFF")
-    return diff is not None and "autorisation" not in diff
+    # Any other value closes the record: the dump of 2026-11-05 also holds "reproduction
+    # soumise à autorisation...", "tous droits réservés" and "reproduction interdite".
+    return _rights(raw, "DIFF") in MEMOIRE_OPEN_RIGHTS
 
 
 def memoire_rights_known(raw: RawRecord) -> bool:
