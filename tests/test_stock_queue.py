@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from miroir.jobs.crop_embed import crop_offers, only_offer
 from miroir.jobs.stock_queue import Run, StockQueue
 
 L40S = ("fr-par-2", "L40S-1-48G")
@@ -117,3 +118,9 @@ def test_it_ends_when_every_range_is_done() -> None:
     queue.step()
     assert queue.finished
     assert not queue.stopped_for_money
+
+
+def test_a_named_offer_narrows_what_a_crop_machine_may_take() -> None:
+    offers = crop_offers()
+    assert [o.zone for o in only_offer(offers, "fr-par-1:L4-1-24G")] == ["fr-par-1"]
+    assert only_offer(offers, "") == offers

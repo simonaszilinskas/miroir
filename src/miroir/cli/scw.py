@@ -58,13 +58,31 @@ def _leftovers() -> tuple[InstanceApi, list[Leftover]]:
     return api, found
 
 
-def _crop_job(name: str, first: int, last: int, max_hours: float, **kw: bool) -> None:
+def _crop_job(
+    name: str,
+    first: int,
+    last: int,
+    max_hours: float,
+    *,
+    any_gpu: bool,
+    reverse: bool = False,
+    offer: str = "",
+) -> None:
     """`run_crop_job`, which says so and exits when no GPU is in stock."""
     from miroir.jobs.crop_embed import run_crop_job  # noqa: PLC0415
     from miroir.jobs.scaleway import NoMachineError  # noqa: PLC0415
 
     try:
-        done = run_crop_job(get_settings(), name, first, last, max_hours=max_hours, **kw)
+        done = run_crop_job(
+            get_settings(),
+            name,
+            first,
+            last,
+            max_hours=max_hours,
+            any_gpu=any_gpu,
+            reverse=reverse,
+            offer=offer,
+        )
     except NoMachineError as err:
         typer.echo(str(err), err=True)
         raise typer.Exit(1) from err
@@ -412,8 +430,6 @@ def scw_stock_run(
     def start(piece_range: PieceRange, offer: GpuOffer) -> Run:
         first, last = piece_range
         args = command.format(first=first, last=last, offer=f"{offer[0]}:{offer[1]}")
-        if "L40S" in offer[1]:
-            args += " --l40s"
         out = (logs / f"range-{first}-{last}.log").open("a")
         return subprocess.Popen(  # noqa: S603
             ["caffeinate", "-ims", "uv", "run", "miroir", *shlex.split(args)],  # noqa: S607
@@ -551,6 +567,7 @@ def scw_crop_embed(
     any_gpu: AnyGpu = False,
     reverse: Annotated[bool, typer.Option("--reverse", help="Last piece first.")] = False,
     dump: Annotated[bool, typer.Option(help="The files the ministry's dump added.")] = False,
+    offer: Annotated[str, typer.Option(help='One offer only, "zone:type".')] = "",
 ) -> None:
     """3x3 crop vectors of every stored POP file, pieces `first` to `last`, on one GPU machine
     (resumable: pieces already written are skipped; `--reverse` starts from the last, to share
@@ -558,7 +575,7 @@ def scw_crop_embed(
     from miroir.jobs.crop_embed import DUMP_NAME, FULL_NAME  # noqa: PLC0415
 
     name = DUMP_NAME if dump else FULL_NAME
-    _crop_job(name, first, last, max_hours, any_gpu=any_gpu, reverse=reverse)
+    _crop_job(name, first, last, max_hours, any_gpu=any_gpu, reverse=reverse, offer=offer)
 
 
 @app.command("crop-dump-spec")

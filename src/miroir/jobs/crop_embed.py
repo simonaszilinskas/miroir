@@ -317,6 +317,11 @@ def crop_offers() -> list[Offer]:
     ]
 
 
+def only_offer(offers: Sequence[Offer], named: str) -> list[Offer]:
+    """The offer `named` "zone:type", or every offer when it is empty."""
+    return [o for o in offers if not named or f"{o.zone}:{o.commercial_type}" == named]
+
+
 def in_stock(api: InstanceApi, offers: Sequence[Offer]) -> list[Offer]:
     """The offers whose type Scaleway does not report short ("shortage") in their zone, in
     their own order: a "scarce" fast GPU is worth a try before an "available" slow one, and
@@ -373,6 +378,7 @@ def run_crop_job(
     max_hours: float,
     any_gpu: bool,
     reverse: bool = False,
+    offer: str = "",
 ) -> list[JobStatus]:
     """One machine for pieces `first`..`last` of crop job `name`, the best offer in stock (a
     RENDER-S only with `any_gpu`); deleted at the end. Raises `NoMachineError` when no GPU is
@@ -382,7 +388,7 @@ def run_crop_job(
 
     api = InstanceApi(settings)
     try:
-        offers = in_stock(api, crop_offers())
+        offers = in_stock(api, only_offer(crop_offers(), offer))
     finally:
         api.close()
     if not any_gpu:
