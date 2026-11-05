@@ -72,11 +72,14 @@ def scw_buckets() -> None:
 @app.command("ps")
 def scw_ps() -> None:
     """List miroir machines, and volumes and IPs attached to no machine, in every zone used."""
-    from miroir.jobs.scaleway import MachineLedger  # noqa: PLC0415
+    from miroir.jobs.scaleway import MachineLedger, settle_holds  # noqa: PLC0415
 
-    _leftovers()
-    spent = MachineLedger(get_settings().scaleway_dir / "spend.jsonl").total_eur()
-    typer.echo(f"spent on machines so far: €{spent:.2f}")
+    api, _ = _leftovers()
+    ledger = MachineLedger(get_settings().scaleway_dir / "spend.jsonl")
+    for name in settle_holds(api, ledger):
+        typer.echo(f"settled {name}: its run was killed and it is gone")
+    typer.echo(f"spent on machines so far: €{ledger.total_eur():.2f}")
+    typer.echo(f"held for machines not known to be gone: €{ledger.held_eur():.2f}")
 
 
 @app.command("cleanup")

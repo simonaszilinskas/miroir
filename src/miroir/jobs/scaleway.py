@@ -368,7 +368,7 @@ def gpu_machine(
     worst = max(o.eur_per_hour for o in offers) * max_hours
     name = f"{TAG}-{datetime.now(UTC):%Y%m%d-%H%M%S}"
     tags = [TAG, key_tag(public_key)]
-    with ledger.hold(worst, settings.scw_budget_eur), _signals_raise():
+    with ledger.hold(worst, settings.scw_budget_eur, name) as hold, _signals_raise():
         errors: list[str] = []
         for offer in offers:
             created = clock()
@@ -381,6 +381,7 @@ def gpu_machine(
                     continue
                 raise
             server_id = str(server["id"])
+            ledger.started(hold, server_id, offer, created, created + max_hours * 3600)
             logger.info("%s: created %s in %s", name, offer.commercial_type, offer.zone)
             try:
                 api.set_user_data(offer.zone, server_id, "cloud-init", cloud_init(public_key))
@@ -400,8 +401,13 @@ def gpu_machine(
                 yield machine
                 return
             finally:
-                delete_machine(api, offer.zone, server_id)
-                ledger.record(name, offer, clock() - created, purpose)
+                try:
+                    delete_machine(api, offer.zone, server_id)
+                except BaseException:
+                    hold.kept = True  # it may still bill: `settle_holds` ends the hold
+                    raise
+                finally:
+                    ledger.record(name, offer, clock() - created, purpose)
         msg = "no GPU machine could start:\n" + "\n".join(errors)
         raise NoMachineError(msg)
 
@@ -555,11 +561,25 @@ def delete_leftovers(api: InstanceApi, found: Sequence[Leftover]) -> None:
 # --- money ------------------------------------------------------------------------------------
 
 
+class MachineHold:
+    """One machine's longest life, held against the cap."""
+
+    def __init__(self, hold_id: str, machine: str) -> None:
+        self.id = hold_id
+        self.machine = machine
+        self.kept = False
+        """The machine could not be deleted: leave the hold open when its block ends."""
+
+
 class MachineLedger:
     """One JSON line per machine: its life and what it cost, rounded up to the minute.
 
     While a machine lives, a hold line keeps its longest life counted (`hold`), under a lock
     every process on the Mac shares, so two runs started together cannot both pass the cap.
+    A hold names its machine, and stays counted until a line ends it: a killed process, or a
+    delete that failed, leaves the machine's money held until `settle_holds` finds it gone
+    and writes what it cost. Holds that name no machine, from before this rule, end with
+    their process.
     """
 
     def __init__(self, path: Path, *, alive: Callable[[int], bool] | None = None) -> None:
@@ -599,7 +619,7 @@ class MachineLedger:
         return sum(float(cast("float", line.get("cost_eur", 0.0))) for line in self._lines())
 
     def held_eur(self) -> float:
-        """The longest lives of machines alive now, in running processes."""
+        """The longest lives of machines not known to be gone."""
         lines = self._lines()
         released = {line.get("release") for line in lines}
         return sum(
@@ -607,13 +627,12 @@ class MachineLedger:
             for line in lines
             if "hold_eur" in line
             and line.get("hold") not in released
-            and self._alive(int(cast("int", line.get("pid", 0))))
+            and ("machine" in line or self._alive(int(cast("int", line.get("pid", 0)))))
         )
 
-    @contextmanager
-    def hold(self, worst_eur: float, cap_eur: float) -> Generator[None]:
-        """Count `worst_eur` for a machine while the block runs; refuse it past the cap."""
-        name = uuid.uuid4().hex
+    def open_hold(self, worst_eur: float, cap_eur: float, machine: str) -> MachineHold:
+        """Count `worst_eur` for `machine` from now on; refuse it past the cap."""
+        held = MachineHold(uuid.uuid4().hex, machine)
         with locked(self._path):
             spent = self.total_eur() + self.held_eur()
             if spent + worst_eur > cap_eur:
@@ -622,16 +641,109 @@ class MachineLedger:
                     f"by machines alive now; together that passes the €{cap_eur:.2f} Scaleway cap"
                 )
                 raise RuntimeError(msg)
-            line = {"hold": name, "hold_eur": round(worst_eur, 4), "pid": os.getpid()}
+            line = {
+                "hold": held.id,
+                "hold_eur": round(worst_eur, 4),
+                "pid": os.getpid(),
+                "machine": machine,
+            }
             append_lines(self._path, [json.dumps(line).encode()])
+        return held
+
+    def started(
+        self, hold: MachineHold, server_id: str, offer: Offer, created: float, deadline: float
+    ) -> None:
+        """Say which server a hold covers, as soon as it exists."""
+        line = {
+            "started": hold.id,
+            "server_id": server_id,
+            "zone": offer.zone,
+            "type": offer.commercial_type,
+            "eur_per_hour": offer.eur_per_hour,
+            "created": created,
+            "deadline": deadline,
+        }
+        with locked(self._path):
+            append_lines(self._path, [json.dumps(line).encode()])
+
+    def release(self, hold_id: str) -> None:
+        with locked(self._path):
+            append_lines(self._path, [json.dumps({"release": hold_id}).encode()])
+
+    @contextmanager
+    def hold(
+        self, worst_eur: float, cap_eur: float, machine: str = "machine"
+    ) -> Generator[MachineHold]:
+        """`open_hold` for a block: released when it ends, unless the block marks it kept."""
+        held = self.open_hold(worst_eur, cap_eur, machine)
         try:
-            yield
+            yield held
         finally:
-            with locked(self._path):
-                append_lines(self._path, [json.dumps({"release": name}).encode()])
+            if not held.kept:
+                self.release(held.id)
+
+    def open_machine_holds(self) -> list[OpenHold]:
+        """Holds naming a machine, whose process is gone, and that no line has ended."""
+        lines = self._lines()
+        released = {line.get("release") for line in lines}
+        starts = {line["started"]: line for line in lines if "started" in line}
+        return [
+            OpenHold(str(line["hold"]), str(line["machine"]), starts.get(line["hold"]))
+            for line in lines
+            if "hold_eur" in line
+            and "machine" in line
+            and line.get("hold") not in released
+            and not self._alive(int(cast("int", line.get("pid", 0))))
+        ]
+
+    def cost_of(self, name: str) -> float:
+        """What the ledger already says this machine cost."""
+        return sum(
+            float(cast("float", line.get("cost_eur", 0.0)))
+            for line in self._lines()
+            if line.get("name") == name
+        )
 
     def _lines(self) -> list[JSON]:
         return [cast("JSON", json.loads(line)) for line in read_lines(self._path)]
+
+
+@dataclass(frozen=True, slots=True)
+class OpenHold:
+    id: str
+    machine: str
+    start: JSON | None
+    """The line saying which server it covers; None when none was made."""
+
+
+def settle_holds(
+    api: InstanceApi, ledger: MachineLedger, clock: Callable[[], float] = time.time
+) -> list[str]:
+    """End the holds whose run is dead and whose machine is gone, writing what each cost. Its
+    end is unknown, so it is billed up to now, or up to its deadline. Returns their names."""
+    settled: list[str] = []
+    for hold in ledger.open_machine_holds():
+        start = hold.start
+        if start is None:
+            ledger.release(hold.id)
+            settled.append(hold.machine)
+            continue
+        zone, server_id = str(start["zone"]), str(start["server_id"])
+        if api.server(zone, server_id) is not None:
+            logger.warning("%s still exists: `miroir scw cleanup` deletes it", hold.machine)
+            continue
+        created = float(cast("float", start["created"]))
+        end = min(clock(), float(cast("float", start["deadline"])))
+        minutes = max(1, math.ceil((end - created) / 60))
+        owed = minutes / 60 * float(cast("float", start["eur_per_hour"]))
+        missing = max(owed - ledger.cost_of(hold.machine), 0.0)
+        purpose = "settled after a killed run or failed delete"
+        ledger.record_cost(
+            hold.machine, zone, str(start["type"]), minutes=minutes, cost=missing, purpose=purpose
+        )
+        ledger.release(hold.id)
+        settled.append(hold.machine)
+    return settled
 
 
 def _alive(pid: int) -> bool:
