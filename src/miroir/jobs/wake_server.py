@@ -651,6 +651,7 @@ STYLE = """
 --line:#353535;--back:#161616;--tint:#1b1b35;--field:#2a2a2a;--bar:#cecece;--error:#ff9c8f;
 --lead:#0b0b1f;--dim:#23234a;--mur:#1f1f1f}button{color:#161616}}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:var(--back);color:var(--ink);line-height:1.5;
 font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
 -webkit-text-size-adjust:100%}
@@ -714,7 +715,11 @@ figcaption span{display:block;font-size:14px;color:var(--soft)}
 @media (hover:hover) and (pointer:fine){.discret:hover{background:var(--tint)}}
 @media (min-width:860px){main.salle{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);
 gap:40px;align-items:start}}
-@media (max-width:859px){.suivi{order:-1}}
+@media (max-width:859px){.suivi{order:-1}.promesse{display:none}
+main.salle{gap:16px;padding-top:16px}
+.etapes{display:flex;flex-wrap:wrap;gap:0 12px;font-size:13px}figcaption{min-height:126px}
+h1{font-size:24px}}
+@media (max-width:480px){header span{display:none}}
 @media (prefers-reduced-motion:reduce){
 main{animation:none}
 .verre use{animation:none;opacity:.8}

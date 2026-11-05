@@ -804,6 +804,10 @@ def test_a_work_missing_from_the_disk_is_a_404_the_page_skips(gallery: Rig) -> N
     assert gallery.get("/oeuvres/bb22.jpg").status == 404
 
 
+def test_hidden_things_stay_hidden_whatever_their_style() -> None:
+    assert "[hidden]{display:none!important}" in wake_server.STYLE
+
+
 def test_only_the_waiting_page_shows_images(rig: Rig) -> None:
     rig.login()
     waiting = answer_event(rig.pages, event(path="/attente"))

@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import json
 import logging
 import time
 from collections.abc import AsyncIterator, Iterator
+from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -33,6 +35,7 @@ from miroir.web.ops import (
     write_env_password,
 )
 from tests import web_helpers as h
+from tests.helpers import MemoryStore
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -243,6 +246,37 @@ def test_the_app_installs_the_filter_once(client: TestClient) -> None:
     del client
     found = logging.getLogger("uvicorn.access").filters
     assert len([f for f in found if isinstance(f, auth.HidePass)]) == 1
+
+
+def test_one_password_from_the_wake_page_to_a_logged_in_site(client: TestClient) -> None:
+    class Machine:
+        state = "stopped"
+
+        def look(self) -> wake_server.Seen:
+            return wake_server.Seen(self.state, 1.0, "L4-1-24G")
+
+        def power_on(self) -> None:
+            self.state = "running"
+
+    machine = Machine()
+    answers = {"up": False}
+    target = wake_server.Target("s1", "fr-par-2", "https://site.test", "L4-1-24G")
+    store = MemoryStore()
+    budget = wake_server.Budget(1.0, 95.0, 0.0, time.time(), 0.0, 8.0, 0.79)
+    store.files[wake_server.BUDGET_FILE] = json.dumps(asdict(budget)).encode()
+    waker = wake_server.Waker(store, machine, target, probe=lambda _: answers["up"])
+    pages = wake_server.Pages(waker, PASSWORD)
+    posted = pages.respond("POST", "/", "1.2.3.4", f"password={PASSWORD}".encode())
+    assert posted.location == "/attente"
+    assert posted.cookie is not None
+    cookie = posted.cookie.split(";")[0]
+    assert pages.respond("GET", "/entrer", "1.2.3.4", b"", cookie).location == "/attente"
+    answers["up"] = True
+    location = pages.respond("GET", "/entrer", "1.2.3.4", b"", cookie).location
+    assert location is not None
+    response = client.get(location.removeprefix("https://site.test"), follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (303, "/")
+    assert client.get("/api/me").json() == {"ok": True}
 
 
 def test_a_tampered_or_expired_token_is_refused() -> None:
