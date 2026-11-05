@@ -50,6 +50,7 @@ from miroir.web.levels import (
 )
 from miroir.web.nearby import NEAR_KM, PLACES_FILE, EntityPlaces, Position, read_places
 from miroir.web.ranking import PhotoRanking, rank_photo, weighted
+from miroir.web.rights import Rights, read_rights
 from miroir.web.routing import (
     GUESS_FILE,
     ROUTING_FILE,
@@ -189,6 +190,8 @@ class Card:
     level: Level
     level_label: str
     """How close it is, in the visitor's words ("Très proche", "Proche", "Ressemblance")."""
+    rights: str | None = None
+    """Why its record is closed, in the visitor's words; None for an open record."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,6 +237,7 @@ class Engine:
         projection: Projection | None = None,
         exact: ExactVectors | None = None,
         shortlists: ImageShortlist | None = None,
+        rights: Rights | None = None,
         places: EntityPlaces | None = None,
         sure: SureRule | None = None,
         levels: Levels | None = None,
@@ -251,6 +255,8 @@ class Engine:
         self.exact = exact
         """MegaLoc whole in host memory or on disk (`miroir.web.store`): the GPU or an index
         then shortlists images, and the shortlisted ones are scored exactly from here."""
+        self.rights = rights
+        """Why closed records are closed; None for a bundle that does not say."""
         self.shortlists = shortlists
         """A bundle with a form: MegaLoc's shortlist comes from an index, with no scan."""
         self.crops = crops
@@ -598,6 +604,9 @@ class Engine:
         )
         if record is None:
             return None
+        rights = None
+        if self.rights is not None:
+            rights = self.rights.label(record.ref, () if image is None else (image.image_id,))
         matched: str | None = None
         if image is not None and not image.is_cover:
             matched = MATCHED_LABELS.get(image.image_type, "Autre vue")
@@ -615,6 +624,7 @@ class Engine:
             score=round(score, 4),
             level=level,
             level_label=LEVEL_LABELS[level],
+            rights=rights,
         )
 
 
@@ -821,6 +831,7 @@ def load_engine(
         projection=read_projection(directory),
         exact=exact,
         shortlists=shortlists,
+        rights=read_rights(directory),
         places=read_places(directory / PLACES_FILE, catalog.entity_ids),
         sure=read_sure(directory / SURE_FILE),
         levels=read_levels(directory / LEVELS_FILE),

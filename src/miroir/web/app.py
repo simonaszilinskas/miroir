@@ -59,6 +59,7 @@ from miroir.web.chat import MAX_WORDS, BusyError, ChatService, Visit, VisitorInp
 from miroir.web.engine import MAX_TEXT, SearchRequest, SearchResponse
 from miroir.web.examples import EXAMPLES
 from miroir.web.nearby import Position
+from miroir.web.rights import Rights
 from miroir.web.toolsearch import ToolHits, ToolQuery
 
 logger = logging.getLogger(__name__)
@@ -266,6 +267,8 @@ class Site:
     """Runs on every request with a valid session."""
     notice: str | None
     """Shown at the top of the page (`/api/stats`)."""
+    rights: Rights | None
+    """Why closed records are closed (record pages); None for a bundle that does not say."""
 
 
 def get_site(request: Request) -> Site:
@@ -297,12 +300,13 @@ def create_app(
     chat: Callable[[Callable[[str], Awaitable[bytes]]], ChatService] | None = None,
     on_visit: Callable[[], None] | None = None,
     notice: str | None = None,
+    rights: Rights | None = None,
     ui_dir: Path = UI_DIR,
 ) -> FastAPI:
     """The app. `fetch` downloads an example photo or a thumbnail (tests pass a fake);
     `chat` makes the conversation page's service, given that `fetch`; `on_visit` runs on
     every request with a valid session; `notice` is a line the page shows at the top;
-    `ui_dir` holds the built page."""
+    `rights` says why closed records are closed; `ui_dir` holds the built page."""
     if not password:
         msg = "the site needs a password (`miroir web secret` sets it)"
         raise ValueError(msg)
@@ -326,6 +330,7 @@ def create_app(
         chat=None if chat is None else chat(fetch or _fetch),
         on_visit=on_visit or _nothing,
         notice=notice,
+        rights=rights,
     )
     app.middleware("http")(_headers)
     app.add_middleware(BodyLimit)
@@ -736,14 +741,17 @@ async def chat_events(body: ChatEventsBody, session_id: SessionId, site: SiteDep
 
 @api.get("/entity/{entity_id}")
 async def entity(entity_id: str, _: SessionId, site: SiteDep) -> EntityPage:
-    page = entity_page(site.catalog, entity_id)
+    page = entity_page(site.catalog, entity_id, site.rights)
     if page is None:
         raise HTTPException(status_code=404, detail="Fiche introuvable.")
     return page
 
 
-def entity_page(catalog: Catalog, entity_id: str) -> EntityPage | None:
-    """Record page (screen 4): the entity's images, key facts and POP links."""
+def entity_page(
+    catalog: Catalog, entity_id: str, rights: Rights | None = None
+) -> EntityPage | None:
+    """Record page (screen 4): the entity's images, key facts and POP links, and why the
+    record is closed when `rights` says it is."""
     row = catalog.entity_row.get(entity_id)
     if row is None:
         return None
@@ -780,6 +788,9 @@ def entity_page(catalog: Catalog, entity_id: str) -> EntityPage | None:
             "Référence", entity_id if entity_id == main.ref else f"{entity_id} (notice {main.ref})"
         ),
     ]
+    if rights is not None:
+        shown = [catalog.images[r].image_id for r in rows if catalog.images[r].ref == main.ref]
+        facts.append(Fact("Droits", rights.label(main.ref, shown) or ""))
     return EntityPage(
         entity_id=entity_id,
         title=main.display_title,

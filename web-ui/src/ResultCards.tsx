@@ -53,6 +53,7 @@ function ResultCard({ card, index, featured, onCompare }: CardProps) {
         <div className="mr-result-body">
           <div className="mr-result-top">
             <span className="mr-base">{base}</span>
+            {card.rights && <span className="mr-base">{card.rights}</span>}
           </div>
           <h3 className="mr-result-title">
             <a href={`#/fiche/${encodeURIComponent(card.entity_id)}`}>{card.title || "Sans titre"}</a>
