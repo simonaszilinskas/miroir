@@ -10,6 +10,7 @@ import pytest
 from miroir.index.cpu_forms import LEFT_BEHIND, pack_piece
 from miroir.index.crop_bundle import copy_bundle
 from miroir.jobs.crop_measure import container_flags
+from miroir.jobs.demo import ASKED_ONLY, offer_of
 from miroir.jobs.scaleway import SERVE_OFFER
 from miroir.web.crops import unpack_rows
 
@@ -59,3 +60,8 @@ def test_the_measure_on_a_cpu_asks_for_no_gpu_and_one_machine() -> None:
     assert "--gpus" not in container_flags(cpu=True)
     assert "--gpus all" in container_flags(cpu=False)
     assert SERVE_OFFER.commercial_type == "POP2-8C-32G"
+
+
+def test_the_demo_knows_the_serving_machine_but_only_takes_it_when_asked() -> None:
+    assert offer_of(SERVE_OFFER.commercial_type).eur_per_hour == SERVE_OFFER.eur_per_hour
+    assert SERVE_OFFER.commercial_type in ASKED_ONLY

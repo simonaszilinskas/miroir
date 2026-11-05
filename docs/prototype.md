@@ -147,6 +147,8 @@ uv run miroir demo chat-logs # copy the agentic search's logs to ~/miroir-data/c
 
 Without a GPU (measured on POP2-HM-12C-96G, 2026-11-03): `demo up` takes about 6 minutes (352 s); a photo search 3.9–4.1 s instead of 0.3 s, with the same cards and levels on the checks below; outlines 4–5 s; words 0.7 s. The caption reader is left out (Qwen3-VL 4B would take most of a minute per print), so archive prints are searched without their caption, and the page says so at the top ("Mode dégradé…"). The models run in float32 there (bfloat16 took 12.6 s a photo). Left out of the list: RENDER-S (a P100 with 16 GB: the site needs 19 GB of GPU memory, and EmbeddingGemma 2 needs bfloat16, which that GPU lacks; €1.22 an hour) and H100 (€2.73 an hour). The machine cannot move to another zone without moving its disk.
 
+**A bundle with a form (`<bundle>-cpu`).** It needs no GPU: EmbeddingGemma 2 scanned in int8, MegaLoc's shortlist and the crop pick from FAISS indexes, whole vectors read from disk, crops in 4 bits (`miroir.web.vector_index`; results.md, "A site without a GPU"). The site sees `form.json` and serves it so; any other bundle runs as before. To serve one: `uv run miroir demo install --index <bundle>-cpu`, then `uv run miroir demo up --type POP2-8C-32G`. Only `--type` picks that machine (€0.29 an hour): an older bundle needs 55 GB of memory. The caption reader stays out without a GPU, so archive prints are searched without their caption.
+
 **Money.** Prices from Scaleway's public catalogue (`api.scaleway.com/product-catalog/v2alpha1/public-catalog/products`, 2026-11-03), without VAT:
 
 | What | Price | When |

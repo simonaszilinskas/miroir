@@ -931,7 +931,7 @@ What the runs show:
 
 FAISS: MIT licence (`faiss-cpu` 1.15.1), fine beside this repository's Licence Ouverte. `IO_FLAG_MMAP` loaded the crop index in 0.2 s.
 
-Build (measured on the Mac, 6 threads, peak 2.4 GB): IVF8192,PQ32 over 19.4M crops, 35 s of training on 262,144 rows and 260 s of adding, 0.78 GB. An estimate for 39M at 16,384 lists: 15 minutes, on any CPU machine, no GPU.
+Build (measured on the Mac, 6 threads, peak 2.4 GB): IVF8192,PQ32 over 19.4M crops, 35 s of training on 262,144 rows and 260 s of adding, 0.78 GB. An estimate for 34.6M at 16,384 lists: 15 minutes, on any CPU machine, no GPU.
 
 Memory, GB. Sizes of indexes and vectors follow from measured bytes per row; site tables are traced Python allocations on 200,000 rows, scaled up, plus 20%, and doubled for 4.4M (less if the new links join existing records); models are estimates from their weights. All of this is an estimate until a real machine runs it:
 
@@ -955,9 +955,11 @@ A photo search on 8 CPUs at 4.4M, an estimate: models 4.5–6 s (the whole searc
 
 Disk and money. Whole crops in int8 take 330 GB at 39M (€31 a month on block storage); in 4 bits, 165 GB (€16). So the 200 GB volume holds them, and the disks stay as today: €28.47 a month, €32.12 with the address. The bucket alone would cost €5 a month, but from the Mac 1,000 reads took 3–32 s and 5,000 took 65 s, with no steady rate; from inside Paris is not measured, so the block volume stays. The machine: €0.29 an hour, €212 a month always on, €51 at 8 hours on 22 days. Against €0.79 for an L4.
 
-Embedding on a CPU is not measured: `uv run miroir scw cpu-speed` is ready (`miroir.remote.cpu_speed`, a POP2-8C-32G for at most 30 minutes, at most €0.16), and it was not started. An L4 costs €1.15 per million crops at 190 a second (€1.21 in the real run). A POP2-8C-32G would need 70 crops a second to match. From the 3.9 s search above, expect 2–4 a second, or €20–40 per million: an estimate, 15–35 times the L4. At that rate the 19.6M new crops cost over €400, so crops stay on a GPU and only the search moves to the CPU.
+Embedding on a CPU was not measured: the short run planned for it was dropped, since the estimate below settles the choice. An L4 costs €1.15 per million crops at 190 a second (€1.21 in the real run). A POP2-8C-32G would need 70 crops a second to match. From the 3.9 s search above, expect 2–4 a second, or €20–40 per million: an estimate, 15–35 times the L4. At that rate the 19.6M new crops cost over €400, so crops stay on a GPU and only the search moves to the CPU.
 
-What a real machine must prove (POP2-8C-32G, about 2 hours, €0.60): memory after load and at peak, photo search time alone and at four at once, disk reads, the first search after a cold start, and T8c and the card levels on all of POP.
+What a real machine must prove (POP2-8C-32G, about 2 hours, €0.60): memory after load and at peak, photo search time alone and at four at once, disk reads, and that FAISS and PyTorch run side by side. `uv run miroir scw crop-measure --index <bundle>-cpu --cpu` measures these. T8c and the card levels on all of POP stay to do.
+
+Decision (2026-11-05): GPU to embed, CPU to serve. A bundle stays as it is, and `uv run miroir scw cpu-forms --index <bundle>` builds `<bundle>-cpu` beside it on a CPU machine (`miroir.index.cpu_forms`): lists sized for about 34.6M crops give 16,384 lists, reading 2,048 per search. The site reads the form from the bundle (`form.json`), so old bundles are served as before.
 
 ## Summary of all runs
 
