@@ -16,7 +16,13 @@ if TYPE_CHECKING:
 
 from miroir.cli.common import MaxHours
 from miroir.config import get_settings
-from miroir.jobs.bulk import IMAGE_LIST_KEY
+from miroir.jobs.bulk import (
+    DUMP_VECTORS_ROOT,
+    EMBEDDED_LIST_KEY,
+    IMAGE_LIST_KEY,
+    JULY_LIST_KEY,
+    VECTORS_ROOT,
+)
 
 app = typer.Typer(
     no_args_is_help=True,
@@ -270,6 +276,8 @@ def scw_embed(
     a3_batch: Annotated[int, typer.Option()] = 64,
     check: Annotated[int, typer.Option()] = 0,
     a7_trials: Annotated[str, typer.Option()] = "",
+    root: Annotated[str, typer.Option()] = VECTORS_ROOT,
+    skip_key: Annotated[str, typer.Option()] = JULY_LIST_KEY,
 ) -> None:
     """Embed pieces of the stored POP images with A7 and A3. Runs in the job image on a GPU."""
     from miroir.jobs.bulk import parse_trials  # noqa: PLC0415
@@ -284,6 +292,8 @@ def scw_embed(
         a3_batch=a3_batch,
         check=check,
         a7_trials=parse_trials(a7_trials),
+        root=root,
+        skip_key=skip_key,
     )
 
 
@@ -304,10 +314,14 @@ def scw_pop_embed(
         bool, typer.Option(help="Write the list of files July embedded to the bucket first.")
     ] = False,
     l40s: Annotated[bool, typer.Option("--l40s", help="An L40S instead of an L4.")] = False,
+    dump: Annotated[bool, typer.Option(help="The files the ministry's dump added.")] = False,
+    offer: Annotated[
+        str, typer.Option(help='One offer only, "zone:type", e.g. fr-par-2:L4-1-24G.')
+    ] = "",
 ) -> None:
     """Embed stored POP images with A7 and A3 on a GPU machine, unattended (resumable)."""
     from miroir.commons.model import is_commons_image  # noqa: PLC0415
-    from miroir.jobs.scaleway import OFFERS  # noqa: PLC0415
+    from miroir.jobs.scaleway import ANY_GPU_OFFERS, OFFERS  # noqa: PLC0415
     from miroir.jobs.scw_bulk import (  # noqa: PLC0415
         compare_check,
         embed_launch,
@@ -329,9 +343,14 @@ def scw_pop_embed(
         a3_batch=a3_batch,
         check=check,
         a7_trials=a7_trials,
+        root=DUMP_VECTORS_ROOT if dump else VECTORS_ROOT,
+        skip_key=EMBEDDED_LIST_KEY if dump else JULY_LIST_KEY,
     )
     offers = [o for o in OFFERS if o.zone == "fr-par-2" and ("L40S" in o.commercial_type) == l40s]
-    done = run_unattended(settings, launch, offers=offers, max_hours=max_hours, purpose="embed")
+    if offer:
+        offers = [o for o in ANY_GPU_OFFERS if f"{o.zone}:{o.commercial_type}" == offer]
+    purpose = "dump-embed" if dump else "embed"
+    done = run_unattended(settings, launch, offers=offers, max_hours=max_hours, purpose=purpose)
     for status in done:
         typer.echo(status.line())
     if check:

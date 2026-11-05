@@ -11,6 +11,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from miroir.config import POP_ASSET_HOST, Settings
+from miroir.jobs.bulk import DUMP_VECTORS_ROOT, embed_job, piece_key
 from miroir.jobs.dump_lists import build_lists, host_group, remove_failed
 from miroir.jobs.pop_download import Downloader, Item, Pacer, Throttle
 from miroir.records.model import Collection, Record
@@ -168,3 +169,10 @@ def test_files_that_cannot_be_photos_leave_the_tables_and_are_listed(
     assert report["rows_removed"] == 2
     assert report["records_removed"] == 1
     assert report["by_prefix"] == {"ARN": 1, "PM": 1}
+
+
+def test_dump_vectors_stay_apart_from_the_first_run() -> None:
+    assert piece_key("A7", "abc") == "vectors/A7/abc.npz"
+    assert piece_key("A7", "abc", DUMP_VECTORS_ROOT) == "vectors-dump/A7/abc.npz"
+    assert embed_job(0, 9) == "embed-0-9"
+    assert embed_job(0, 9, DUMP_VECTORS_ROOT) == "vectors-dump-embed-0-9"

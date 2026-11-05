@@ -87,6 +87,11 @@ OFFERS = (
     Offer("pl-waw-2", "L4-1-24G", 0.79),
     Offer("fr-par-2", "L40S-1-48G", 1.47),
 )
+#: Named on the command line for a run that takes what stock gives (`--offer`).
+ANY_GPU_OFFERS = (
+    *OFFERS,
+    Offer("fr-par-1", "L4-1-24G", 0.79),
+)
 #: Machines without a GPU, for downloading images and building index bundles: many cores
 #: (`POP2-HC`, then the older `GP1-M`), or much memory (`MEMORY_OFFERS`). Hand-entered prices,
 #: rounded up.
@@ -108,7 +113,9 @@ MEMORY_OFFERS = (
     Offer("fr-par-1", "POP2-HM-16C-128G", 1.05, CPU_IMAGE_LABEL, 300),
 )
 #: Zones `leftovers` looks in: every zone an offer names.
-ZONES = tuple(dict.fromkeys(o.zone for o in (*OFFERS, *CPU_OFFERS, *SMALL_OFFERS, *MEMORY_OFFERS)))
+ZONES = tuple(
+    dict.fromkeys(o.zone for o in (*ANY_GPU_OFFERS, *CPU_OFFERS, *SMALL_OFFERS, *MEMORY_OFFERS))
+)
 #: Euros to dollars, rounded up, for run costs in dollars (`RunInfo.cost_usd`).
 EUR_TO_USD = 1.20
 

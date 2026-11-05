@@ -12,6 +12,8 @@ JSON line each. Everything a job writes is keyed so that a rerun skips the work 
 | `failures/<job>-<shard>.jsonl` | the images a shard could not do, with why |
 | `lists/july.txt` | files whose vectors the July runs made: not embedded again |
 | `vectors/<option>/<piece>.npz` | one model's unit vectors (float16) of one piece, with ids |
+| `lists/embedded.txt` | files with vectors before the dump: not embedded again |
+| `vectors-dump/<option>/<piece>.npz` | the same, for the files the dump added |
 | `check/<job>.npz` | a few July files embedded again, to compare with the July vectors |
 """
 
@@ -27,6 +29,12 @@ FULL_LONG_SIDE = 1024
 FULL_PREFIX = "full"
 IMAGE_LIST_KEY = "lists/images.parquet"
 JULY_LIST_KEY = "lists/july.txt"
+#: The vectors of the files `pop-all` holds, and of the files the ministry's dump adds. Those
+#: pieces are written once, so a later batch of files takes a root of its own.
+VECTORS_ROOT = "vectors"
+DUMP_VECTORS_ROOT = "vectors-dump"
+#: Every file that has its vectors already, for the dump's embedding run to skip.
+EMBEDDED_LIST_KEY = "lists/embedded.txt"
 #: Embedding work is cut by the first three hex digits of the file id.
 PIECES = 4096
 
@@ -56,8 +64,8 @@ def piece_prefix(piece: int) -> str:
     return f"{piece:03x}"
 
 
-def piece_key(option_id: str, prefix3: str) -> str:
-    return f"vectors/{option_id}/{prefix3}.npz"
+def piece_key(option_id: str, prefix3: str, root: str = VECTORS_ROOT) -> str:
+    return f"{root}/{option_id}/{prefix3}.npz"
 
 
 def check_key(job: str) -> str:
@@ -77,6 +85,12 @@ def parse_trials(text: str) -> list[tuple[int, int]]:
     """ "32:1,64:2" -> [(32, 1), (64, 2)]: A7 batch sizes and streams to time."""
     pairs = [t.split(":") for t in text.split(",") if t]
     return [(int(b), int(s)) for b, s in pairs]
+
+
+def embed_job(first: int, last: int, root: str = VECTORS_ROOT) -> str:
+    """The job name of a range of pieces; a dump range keeps apart from the first run's."""
+    name = f"embed-{first}-{last}"
+    return name if root == VECTORS_ROOT else f"{root}-{name}"
 
 
 def status_key(job: str, shard: int) -> str:

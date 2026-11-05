@@ -28,9 +28,11 @@ from miroir.config import DATA_DIR_VARIABLE, Settings
 from miroir.jobs.bulk import (
     IMAGE_LIST_KEY,
     JULY_LIST_KEY,
+    VECTORS_ROOT,
     JobState,
     JobStatus,
     check_key,
+    embed_job,
     status_key,
 )
 from miroir.jobs.objects import Bucket, bucket_name, s3_client
@@ -347,9 +349,11 @@ def embed_launch(
     a3_batch: int,
     check: int,
     a7_trials: str = "",
+    root: str = VECTORS_ROOT,
+    skip_key: str = JULY_LIST_KEY,
 ) -> Launch:
     """Pieces `first`..`last` of `miroir scw embed`, in the job image on a GPU machine."""
-    job = f"embed-{first}-{last}"
+    job = embed_job(first, last, root)
 
     def start(shell: Shell, machine: Machine) -> None:
         build_image(shell, settings)
@@ -361,7 +365,7 @@ def embed_launch(
         shell.run(
             f"{run} --name embed --gpus all --shm-size 8g {IMAGE_TAG} scw embed "
             f"--first {first} --last {last} --a7-batch {a7_batch} --a7-streams {a7_streams} "
-            f"--a3-batch {a3_batch} --check {check}"
+            f"--a3-batch {a3_batch} --check {check} --root {root} --skip-key {skip_key}"
             + (f" --a7-trials {a7_trials}" if a7_trials else "")
         )
 
