@@ -29,6 +29,12 @@ app = typer.Typer(
     help="Scaleway: GPU machines and Object Storage. A machine never outlives its command.",
 )
 
+#: GPU offers `stock-run` tries, the cheapest per image first (docs/developpement.md).
+STOCK_OFFERS = (
+    ("fr-par-2", "L40S-1-48G"),
+    ("fr-par-2", "L4-1-24G"),
+    ("fr-par-1", "L4-1-24G"),
+)
 Shards = Annotated[str, typer.Option(help="Shards this machine runs, e.g. 0,1.")]
 ShardCount = Annotated[int, typer.Option("--of", help="Shards in all.")]
 AnyGpu = Annotated[
@@ -358,6 +364,62 @@ def scw_pop_embed(
             typer.echo(
                 f"{option_id}: {count} July files again, cosine min {low:.4f}, median {median:.4f}"
             )
+
+
+@app.command("stock-run")
+def scw_stock_run(
+    logs: Annotated[Path, typer.Option(help="Folder for each machine's log.")],
+    command: Annotated[
+        str, typer.Option(help="`miroir` arguments for one range, with {first}, {last}, {offer}.")
+    ],
+    *,
+    parts: Annotated[int, typer.Option(help="Ranges the pieces are cut into.")] = 8,
+    max_machines: Annotated[int, typer.Option(help="Machines at once.")] = 4,
+    stop_eur: Annotated[float, typer.Option(help="No new machine at this ledger total.")] = 165.0,
+    poll_s: Annotated[float, typer.Option()] = 60.0,
+) -> None:
+    """Start GPU jobs as stock appears, each range on its own machine, until all are done."""
+    import shlex  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+    import time  # noqa: PLC0415
+
+    from miroir.jobs.bulk import PIECES, piece_ranges  # noqa: PLC0415
+    from miroir.jobs.scaleway import InstanceApi, MachineLedger  # noqa: PLC0415
+    from miroir.jobs.stock_queue import GpuOffer, PieceRange, Run, StockQueue  # noqa: PLC0415
+
+    settings = get_settings()
+    api = InstanceApi(settings)
+    ledger = MachineLedger(settings.scaleway_dir / "spend.jsonl")
+    logs.mkdir(parents=True, exist_ok=True)
+
+    def start(piece_range: PieceRange, offer: GpuOffer) -> Run:
+        first, last = piece_range
+        args = command.format(first=first, last=last, offer=f"{offer[0]}:{offer[1]}")
+        if "L40S" in offer[1]:
+            args += " --l40s"
+        out = (logs / f"range-{first}-{last}.log").open("a")
+        return subprocess.Popen(  # noqa: S603
+            ["caffeinate", "-ims", "uv", "run", "miroir", *shlex.split(args)],  # noqa: S607
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+
+    queue = StockQueue(
+        ranges=piece_ranges(0, PIECES - 1, parts),
+        offers=STOCK_OFFERS,
+        max_machines=max_machines,
+        stop_eur=stop_eur,
+        stock=api.availability,
+        spent=ledger.total_eur,
+        start=start,
+    )
+    while True:
+        queue.step()
+        if queue.finished:
+            break
+        time.sleep(poll_s)
+    typer.echo("stopped at the money limit" if queue.stopped_for_money else "every range is done")
 
 
 @app.command("crop-slice-run", hidden=True)
