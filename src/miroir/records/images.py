@@ -61,13 +61,25 @@ def image_type_from_path(path: str) -> ImageType:
     return ImageType.MAIN
 
 
-def skip_reason(path: str) -> ImageSkip | None:
-    """Return why this export image path is skipped, or None to keep it."""
+_WEB_LINK_RE = re.compile(r"^https?://[^/]+\.[^/]+/.")
+
+
+def is_web_link(path: str) -> bool:
+    """A file on another site, as the ministry's dump lists some (not the POP bucket)."""
+    return _WEB_LINK_RE.match(path) is not None
+
+
+def skip_reason(path: str, *, web_links: bool = False) -> ImageSkip | None:
+    """Return why this export image path is skipped, or None to keep it. Web addresses are
+    skipped unless `web_links` (the ministry's dump, where they are real image links)."""
     if not path.strip() or path.startswith("data:"):
         return ImageSkip.PLACEHOLDER
     name = path.rsplit("/", 1)[-1]
     extension = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-    if "://" in path or "/" not in path.strip("/") or extension in NOT_IMAGE_EXTENSIONS:
+    web = web_links and is_web_link(path)
+    if ("://" in path and not web) or "/" not in path.strip("/"):
+        return ImageSkip.NOT_AN_IMAGE
+    if extension in NOT_IMAGE_EXTENSIONS:
         return ImageSkip.NOT_AN_IMAGE
     if path.rsplit("/", 1)[-1].lower() == "sur_demande.jpg":
         return ImageSkip.ON_REQUEST
@@ -91,7 +103,10 @@ def is_copy_name(path: str) -> bool:
 
 
 def asset_url(path: str) -> str:
-    """Percent-encoded URL of an export image path on the POP asset bucket."""
+    """Percent-encoded URL of an export image path on the POP asset bucket; a web link stays
+    where it is."""
+    if is_web_link(path):
+        return quote(path.strip(), safe=":/?&=%+,;~@!$'()*#[]")
     return f"{POP_ASSET_HOST}/{quote(path.lstrip('/'), safe='/')}"
 
 

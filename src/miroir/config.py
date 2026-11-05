@@ -304,6 +304,20 @@ class Settings(BaseSettings):
         return self.full_pop_dir / "images.parquet"
 
     @property
+    def dump_dir(self) -> Path:
+        """Tables built from the ministry's POP dump (`miroir records build-dump`): every
+        `pop-all` record and image, kept as they are, plus what the dump adds."""
+        return self.data_root / "full-dump"
+
+    @property
+    def dump_records_parquet(self) -> Path:
+        return self.dump_dir / "records.parquet"
+
+    @property
+    def dump_images_parquet(self) -> Path:
+        return self.dump_dir / "images.parquet"
+
+    @property
     def extra_dir(self) -> Path:
         """Records copied from the whole download into the site's index, one entity at a time
         (`miroir records add`). Kept apart from the July tables, which stay as they are."""

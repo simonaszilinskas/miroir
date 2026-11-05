@@ -177,6 +177,13 @@ class RecordsWriter:
             self._records.write_table(_records_table(records))
             self._images.write_table(_images_table(records))
 
+    def write_tables(self, records: pa.Table, images: pa.Table) -> None:
+        """Rows already in table form, as a reader gave them."""
+        if records.num_rows:
+            self._records.write_table(records.cast(RECORDS_SCHEMA))
+        if images.num_rows:
+            self._images.write_table(images.cast(IMAGES_SCHEMA))
+
 
 def _records_table(records: Sequence[Record]) -> pa.Table:
     rows = [
@@ -235,7 +242,10 @@ def read_column(path: Path, name: str) -> list[object]:
 
 def read_images(images_path: Path, entity_ids: Many[str] | None = None) -> list[Image]:
     """Every image, or only those of `entity_ids` (read with a filter, for the full tables)."""
-    rows = _read(images_path, IMAGES_SCHEMA, entity_ids).to_pylist()
+    return images_from_table(_read(images_path, IMAGES_SCHEMA, entity_ids))
+
+
+def images_from_table(table: pa.Table) -> list[Image]:
     return [
         Image(
             image_id=str(row["image_id"]),
@@ -247,7 +257,7 @@ def read_images(images_path: Path, entity_ids: Many[str] | None = None) -> list[
             position=int(row["position"]),
             is_cover=bool(row["is_cover"]),
         )
-        for row in rows
+        for row in table.to_pylist()
     ]
 
 
@@ -255,10 +265,21 @@ def read_records(
     records_path: Path, images_path: Path, entity_ids: Many[str] | None = None
 ) -> list[Record]:
     """Load every record with its images, in file order; or only the records of `entity_ids`."""
+    return records_from_tables(
+        _read(records_path, RECORDS_SCHEMA, entity_ids),
+        _read(images_path, IMAGES_SCHEMA, entity_ids),
+    )
+
+
+def read_tables(records_path: Path, images_path: Path) -> tuple[pa.Table, pa.Table]:
+    """Both tables whole, checked, for code that picks rows by itself."""
+    return _read(records_path, RECORDS_SCHEMA), _read(images_path, IMAGES_SCHEMA)
+
+
+def records_from_tables(records: pa.Table, images: pa.Table) -> list[Record]:
     by_ref: defaultdict[str, list[Image]] = defaultdict(list)
-    for image in read_images(images_path, entity_ids):
+    for image in images_from_table(images):
         by_ref[image.ref].append(image)
-    rows = _read(records_path, RECORDS_SCHEMA, entity_ids).to_pylist()
     return [
         Record(
             ref=str(row["ref"]),
@@ -280,7 +301,7 @@ def read_records(
             photographers=_strings(row["photographers"]),
             photo_date=str(row["photo_date"]),
         )
-        for row in rows
+        for row in records.to_pylist()
     ]
 
 
