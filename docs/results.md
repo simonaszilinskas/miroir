@@ -978,7 +978,7 @@ All tune prints with stored photos, same scoring: no caption 45.7, Qwen3-VL 4B 8
 
 20 prints show the reader is not worse by much, no more: all three read 18 of 20 right, and a print is 5 points. The card alone keeps the print on the machine, so the site sends that; 4 of its 20 captions came shorter (often the commune alone), and none lost its answer here.
 
-Time and cost, on Mistral's API, per print. Card alone: median 8.0 s, 90th percentile 12.0 s, slowest 36.6 s, $0.0044 (whole photo: 7.2, 14.1 and 14.4 s, $0.0046). A search waits 20 s at most and then goes on without the caption, which 1 print of 20 would have done, and it holds the site's one search thread while it waits. All told $0.22, with $0.04 lost to OpenRouter: there the same model spent its 3,000 tokens thinking and answered nothing on 3 prints of 4, in about 30 s. So captions go to Mistral's own API first, unlike the agentic search.
+Time and cost, on Mistral's API, per print. Card alone: median 8.0 s, 90th percentile 12.0 s, slowest 36.6 s, $0.0044 (whole photo: 7.2, 14.1 and 14.4 s, $0.0046). A search waits 20 s at most and then goes on without the caption, which 1 print of 20 would have done. The wait holds no one else: the caption is read beside the search thread (`miroir.web.serial_search`). All told $0.22, with $0.04 lost to OpenRouter: there the same model spent its 3,000 tokens thinking and answered nothing on 3 prints of 4, in about 30 s. So captions go to Mistral's own API first, unlike the agentic search.
 
 Not measured: T1 with a caption over all of POP. The 89 figure is `full-f2` (147,000 images), and the 59.4 without a caption is `pop-all`, so "89 to 59" compared two galleries. On `full-f2`, the loss without a caption is 89 to 46.
 

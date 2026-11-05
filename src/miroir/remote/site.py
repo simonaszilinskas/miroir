@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from miroir.remote.search import SearchService
     from miroir.web.chat import ChatService
     from miroir.web.engine import SearchRequest, SearchResponse
+    from miroir.web.serial_search import SerialSearch
     from miroir.web.toolsearch import ToolHits, ToolQuery
 
 logger = logging.getLogger(__name__)
@@ -53,13 +54,17 @@ class InProcessBackend:
     def __init__(self, service: SearchService) -> None:
         self._service = service
         self._gpu = ThreadPoolExecutor(max_workers=1, thread_name_prefix="gpu")
+        self._searches: SerialSearch | None = None
 
     async def _on_gpu[T](self, work: Callable[[], T]) -> T:
         return await asyncio.get_running_loop().run_in_executor(self._gpu, work)
 
     async def search(self, request: SearchRequest) -> SearchResponse:
-        engine = self._service.engine
-        return await self._on_gpu(lambda: engine.search(request))
+        if self._searches is None:
+            from miroir.web.serial_search import SerialSearch  # noqa: PLC0415
+
+            self._searches = SerialSearch(self._service.engine, self._gpu)
+        return await self._searches.search(request)
 
     async def warm(self) -> None:
         return None  # the models are loaded before the site listens
@@ -78,9 +83,8 @@ def serve_site(settings: Settings, *, index: Path, state: Path, port: int) -> No
     from miroir.remote.search import SearchService  # noqa: PLC0415
     from miroir.web.app import create_app, site_notice  # noqa: PLC0415
     from miroir.web.chat import ChatService, FileSpend, Limits, ThumbSource, chat_model  # noqa: PLC0415
-    from miroir.web.chat_model import caption_model  # noqa: PLC0415
     from miroir.web.chatlog import FileChatLog  # noqa: PLC0415
-    from miroir.web.hosted_caption import HostedCaptions  # noqa: PLC0415
+    from miroir.web.hosted_caption import hosted_captions  # noqa: PLC0415
     from miroir.web.publishable import PUBLISHABLE_FILE, read_publishable  # noqa: PLC0415
     from miroir.web.vector_index import read_form  # noqa: PLC0415
     from miroir.web.visits import VisitMark  # noqa: PLC0415
@@ -88,12 +92,7 @@ def serve_site(settings: Settings, *, index: Path, state: Path, port: int) -> No
     if settings.app_password is None or settings.session_secret is None:
         msg = "the site needs APP_PASSWORD and SESSION_SECRET in its environment"
         raise RuntimeError(msg)
-    reader = caption_model(settings)
-    hosted = None
-    if reader is not None:
-        spent = FileSpend(state / CAPTION_DAYS)
-        hosted = HostedCaptions(reader, spent, day_usd=settings.caption_day_usd)
-    service = SearchService(index, hosted)
+    service = SearchService(index, hosted_captions(settings, state / CAPTION_DAYS))
     catalog = service.engine.catalog
     backend = InProcessBackend(service)
     model = chat_model(settings)

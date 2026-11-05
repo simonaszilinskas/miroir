@@ -8,8 +8,8 @@ right answers as the whole photo (results.md, "T1 prints read by the hosted mode
 Over the cap, without an answer in `CAPTION_WAIT_S`, or on any refusal the search goes on
 without the caption. `CaptionReading.sent_to` says when the photo left, so the page can say so.
 
-`Engine.search` is synchronous and holds the site's one search thread, so the wait is short:
-a slow model must not stall everyone else's search.
+A wait of 8 to 36 s must not hold the site's one search thread: `miroir.web.serial_search`
+reads the caption before that thread starts the search. `reading` may run in several threads.
 """
 
 from __future__ import annotations
@@ -19,19 +19,22 @@ import base64
 import io
 import logging
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 
 from PIL import Image as PILImage
 from PIL import ImageOps
 
 from miroir.caption import CAPTION_QUESTION, CAPTION_SIDE, clean_caption
+from miroir.config import Settings
 from miroir.images.fetch import JPEG_QUALITY
 from miroir.images.mount import Picture
 from miroir.jobs.openrouter import JSON
-from miroir.web.chat_model import ChatModel, ModelError
-from miroir.web.chat_spend import Budget, Hold, Limits, SpendStore
+from miroir.web.chat_model import ChatModel, ModelError, caption_model
+from miroir.web.chat_spend import Budget, FileSpend, Hold, Limits, SpendStore
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +51,7 @@ class CaptionReading:
     """The caption line, "" when none came."""
     sent_to: str | None
     """The outside model the photo went to; None when it left the machine for nobody."""
+    seconds: float = 0.0
 
 
 def data_url(jpeg: bytes) -> str:
@@ -113,25 +117,35 @@ class HostedCaptions:
 
     def reading(self, jpeg: bytes, picture: Picture | None = None) -> CaptionReading:
         """The caption of a photo, with the `picture` on it left out."""
-        sent = jpeg if picture is None else without_picture(jpeg, picture)
-        with self._lock:
-            return asyncio.run(self._read(sent))
-
-    async def _read(self, jpeg: bytes) -> CaptionReading:
-        hold = await self._budget.hold(0.0, GUESS_USD)
+        start = time.monotonic()
+        with self._lock:  # the holds are one count, whichever thread asks
+            hold = asyncio.run(self._budget.hold(0.0, GUESS_USD))
         if not isinstance(hold, Hold):
             logger.info("captions: over the day's cap")
             return CaptionReading("", None)
-        body = caption_body(jpeg)
+        sent = jpeg if picture is None else without_picture(jpeg, picture)
+        text, usd = asyncio.run(self._ask(caption_body(sent)))
+        with self._lock:
+            asyncio.run(self._budget.settle(hold, usd))
+        return CaptionReading(text, MODEL_LABEL, round(time.monotonic() - start, 2))
+
+    async def _ask(self, body: dict[str, JSON]) -> tuple[str, float]:
+        """The line and what it cost, "" when no answer came."""
         try:
             answer = await asyncio.wait_for(self._model.complete(body), self._wait_s)
         except ModelError as err:
             logger.warning("caption not read: %s", err)
-            await self._budget.settle(hold, GUESS_USD if err.maybe_billed else 0.0)
-            return CaptionReading("", MODEL_LABEL)
+            return "", GUESS_USD if err.maybe_billed else 0.0
         except TimeoutError:
             logger.warning("caption not read in %.0f s", self._wait_s)
-            await self._budget.settle(hold, GUESS_USD)  # the call runs on, and is paid for
-            return CaptionReading("", MODEL_LABEL)
-        await self._budget.settle(hold, answer.cost_usd)
-        return CaptionReading(clean_caption(answer.text), MODEL_LABEL)
+            return "", GUESS_USD  # the call runs on, and is paid for
+        return clean_caption(answer.text), answer.cost_usd
+
+
+def hosted_captions(settings: Settings, spend_file: Path) -> HostedCaptions | None:
+    """The reader for a site with no GPU. None with no key, or with `caption_day_usd` at 0, the
+    off switch: nothing is ever sent, and the page says captions are not read."""
+    model = caption_model(settings)
+    if model is None or settings.caption_day_usd <= 0:
+        return None
+    return HostedCaptions(model, FileSpend(spend_file), day_usd=settings.caption_day_usd)
