@@ -297,3 +297,23 @@ def test_file_key_ignores_host_encoding_case_and_form() -> None:
     two = "memoire/AP1/café_p.jpg"
     assert file_key(one) == file_key(f"{POP_ASSET_HOST}/{two}")
     assert file_key("http://www2.culture.gouv.fr/a.jpg") != file_key(f"{POP_ASSET_HOST}/a.jpg")
+
+
+def test_closed_rights_are_kept_apart_for_the_site(settings: Settings, tmp_path: Path) -> None:
+    docs = [
+        memoire("AP1"),
+        memoire("AP2", DIFF="reproduction interdite"),
+        memoire("AP3", DIFF="Tous droits réservés"),
+        memoire("AP4", DIFF="reproduction soumise à autorisation du titulaire des droits"),
+    ]
+    jocondes = [joconde("J1", ["joconde/J1/a.jpg"], "non"), joconde("J2", ["joconde/J2/a.jpg"])]
+    no_field = {"REF": "J3", "CONTIENT_IMAGE": "oui", "IMG": ["joconde/J3/a.jpg"]}
+    build(settings, tmp_path, {"memoire": docs, "joconde": [*jocondes, no_field]})
+    rows = pq.read_table(settings.dump_rights_parquet).to_pylist()
+    assert {r["ref"]: r["rights"] for r in rows} == {
+        "AP2": "forbidden",
+        "AP3": "reserved",
+        "AP4": "permission",
+        "J1": "no_diffusion",
+        "J3": "unknown",
+    }

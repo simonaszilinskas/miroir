@@ -25,12 +25,14 @@ import zipfile
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from dataclasses import fields, replace
+from enum import StrEnum
 from pathlib import Path
 from typing import cast
 from urllib.parse import unquote
 
 import pyarrow as pa
 import pyarrow.compute as pc
+import pyarrow.parquet as pq
 
 from miroir.config import POP_ASSET_HOST, Settings
 from miroir.records.images import copy_key, is_web_link
@@ -260,6 +262,40 @@ def merge(held: Record, fresh: Record) -> Record:
     return replace(held, publishable=fresh.publishable, images=tuple(images))
 
 
+# --- why a record is closed ----------------------------------------------------------------
+
+
+class Closed(StrEnum):
+    """Why a record may not be shown beyond the login. The site reads it from the bundle."""
+
+    FORBIDDEN = "forbidden"
+    """Mémoire "reproduction interdite"."""
+    RESERVED = "reserved"
+    """Mémoire "tous droits réservés"."""
+    PERMISSION = "permission"
+    """Mémoire: reproduction needs the rights holder's permission."""
+    NO_DIFFUSION = "no_diffusion"
+    """Joconde `DIFFU` "non"."""
+    UNKNOWN = "unknown"
+    """No rights field, or another value; or Palissy, Mérimée, Autor with a closed photo."""
+
+
+def closed_reason(raw: RawRecord) -> Closed:
+    """Why a closed record is closed, from what the dump says of its rights."""
+    diff = raw.get("DIFF")
+    if isinstance(diff, str):
+        text = diff.casefold()
+        if "interdite" in text:
+            return Closed.FORBIDDEN
+        if "réservés" in text:
+            return Closed.RESERVED
+        if "autorisation" in text:
+            return Closed.PERMISSION
+    if raw.get("DIFFU") == "non":
+        return Closed.NO_DIFFUSION
+    return Closed.UNKNOWN
+
+
 # --- the build -----------------------------------------------------------------------------
 
 
@@ -287,6 +323,7 @@ def _flush(  # noqa: PLR0917 (one call site)
     counts: Counter[str],
     memoire_open: set[str],
     bucket_files: Mapping[str, list[str]],
+    closed: list[tuple[str, str]],
 ) -> None:
     refs = [str(raw.get("REF", "")) for raw in batch]
     olds = held.pick(refs)
@@ -322,6 +359,8 @@ def _flush(  # noqa: PLR0917 (one call site)
         if old is not None and old.publishable != final.publishable:
             counts["rights_opened" if final.publishable else "rights_closed"] += 1
         out.append(final)
+        if not final.publishable:
+            closed.append((ref, closed_reason(raw).value))
     writer.write(out)
 
 
@@ -357,6 +396,7 @@ def build_dump(
     """Write the dump tables from the zip and the `pop-all` tables; returns the counts.
     `bucket_files` gives, by ref, files found in POP's bucket for records with no address."""
     listed = bucket_files or {}
+    closed: list[tuple[str, str]] = []
     held = Held(records_path, images_path)
     logger.info("held: %d records, %d image rows", held.records.num_rows, held.images.num_rows)
     with zipfile.ZipFile(dump) as archive:
@@ -387,6 +427,7 @@ def build_dump(
                         counts,
                         memoire_open,
                         listed,
+                        closed,
                     )
                     batch = []
                     logger.info("%s: %d read", base, counts["read"])
@@ -400,11 +441,16 @@ def build_dump(
                 counts,
                 memoire_open,
                 listed,
+                closed,
             )
             report[base] = dict(sorted(counts.items()))
             logger.info("%s: %s", base, report[base])
         bases = {c.value for c, base in DUMP_ORDER if base in present}
         report["kept_without_the_dump"] = _keep_the_rest(held, seen, writer, bases)
+    refs, reasons = zip(*closed, strict=True) if closed else ((), ())
+    table = pa.table({"ref": pa.array(refs, pa.string()), "rights": pa.array(reasons, pa.string())})
+    pq.write_table(table, settings.dump_rights_parquet)
+    report["closed"] = dict(Counter(reasons))
     report["not_in_the_zip"] = ["enluminures", *(b for _, b in DUMP_ORDER if b not in present)]
     path = settings.dump_dir / "report.json"
     path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

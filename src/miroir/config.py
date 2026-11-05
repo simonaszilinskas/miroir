@@ -318,6 +318,11 @@ class Settings(BaseSettings):
         return self.dump_dir / "images.parquet"
 
     @property
+    def dump_rights_parquet(self) -> Path:
+        """Why each closed record of the dump is closed (`miroir.records.dump.Rights`)."""
+        return self.dump_dir / "rights.parquet"
+
+    @property
     def extra_dir(self) -> Path:
         """Records copied from the whole download into the site's index, one entity at a time
         (`miroir records add`). Kept apart from the July tables, which stay as they are."""
