@@ -194,6 +194,7 @@ def serve_locally(
         session_key=secrets.token_bytes(32),
         secure_cookies=False,
         chat=chat,
+        rights=engine.rights,
     )
     if settings.mcp_tokens is not None:
         from miroir.web.mcp import mount_mcp, parse_tokens  # noqa: PLC0415

@@ -134,6 +134,11 @@ function Quick({ query, deepEnabled, onDeeper, photo, onEdit, onRefine }: Props 
               Cadre et légende détectés. Légende lue : « {response.caption} »
             </p>
           )}
+          {response.caption_sent_to && (
+            <p className="fr-text--sm mr-muted">
+              Votre photo a été envoyée au modèle {response.caption_sent_to} pour lire la légende de son carton.
+            </p>
+          )}
           {response.nearby != null && <p className="fr-text--sm mr-muted">Ce qui est près de {query.nearMe ? "vous" : "l’endroit de la photo"} passe devant.</p>}
           {response.words_found === false && (
             <Alert

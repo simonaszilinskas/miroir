@@ -271,6 +271,23 @@ class Site:
     """Why closed records are closed (record pages); None for a bundle that does not say."""
 
 
+SLOW_NOTICE = (
+    "Mode dégradé : aucune carte graphique n’était libre, Miroir tourne sur un serveur sans. "
+    "Les recherches prennent quelques secondes de plus."
+)
+NO_CAPTION_NOTICE = "La légende des tirages anciens n’est pas lue."
+
+
+def site_notice(*, gpu: bool, form: bool, captions: bool) -> str | None:
+    """The line at the top of the page, only for what a visitor really lacks. A bundle with a
+    form is meant to run without a GPU: nothing is degraded, unless no one reads captions."""
+    if gpu:
+        return None
+    if form:
+        return None if captions else NO_CAPTION_NOTICE
+    return SLOW_NOTICE if captions else f"{SLOW_NOTICE} {NO_CAPTION_NOTICE}"
+
+
 def get_site(request: Request) -> Site:
     site: Site = request.app.state.site
     return site

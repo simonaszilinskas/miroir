@@ -59,6 +59,8 @@ export type SearchResponse = {
   caption: string | null;
   caption_read: boolean;
   caption_place: string | null;
+  /** The outside model the photo went to, to read its caption. */
+  caption_sent_to?: string | null;
 };
 
 export type Box = { x0: number; y0: number; x1: number; y1: number; score: number; label: string };

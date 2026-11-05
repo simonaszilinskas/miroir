@@ -15,6 +15,7 @@ from miroir.config import Settings
 from miroir.eval.hosted_caption import pick_prints
 from miroir.images.mount import Picture
 from miroir.jobs.openrouter import JSON, ChatAnswer
+from miroir.web.app import site_notice
 from miroir.web.archive import SITE_ARCHIVE
 from miroir.web.chat_model import MistralModel, ModelError, caption_model
 from miroir.web.chat_spend import MemorySpend
@@ -153,3 +154,17 @@ def test_only_publishable_prints_are_picked_and_the_draw_is_seeded() -> None:
     assert len(picked) == 5
     assert set(picked) <= allowed
     assert picked == pick_prints(ids, allowed, 5, seed=1)
+
+
+def test_the_notice_says_only_what_is_really_missing() -> None:
+    assert site_notice(gpu=True, form=False, captions=False) is None
+    assert site_notice(gpu=False, form=True, captions=True) is None
+    only_captions = site_notice(gpu=False, form=True, captions=False)
+    assert only_captions is not None
+    assert "Mode dégradé" not in only_captions
+    assert "légende" in only_captions
+    older = site_notice(gpu=False, form=False, captions=True)
+    assert older is not None
+    assert "Mode dégradé" in older
+    assert "légende" not in older
+    assert "légende" in (site_notice(gpu=False, form=False, captions=False) or "")
