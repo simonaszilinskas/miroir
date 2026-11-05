@@ -18,7 +18,7 @@ from miroir.index import cpu_forms, crop_bundle, pop_all
 from miroir.index.pop_all import gather_pieces
 from miroir.jobs.bulk import DUMP_VECTORS_ROOT, embed_job, piece_key
 from miroir.jobs.crop_embed import DUMP_NAME, Precision, dump_spec, full_spec
-from miroir.jobs.dump_lists import build_lists, host_group, remove_failed
+from miroir.jobs.dump_lists import FINAL_FAILURES, build_lists, host_group, remove_failed
 from miroir.jobs.pop_download import Downloader, Item, Pacer, Throttle
 from miroir.records.model import Collection, Record
 from miroir.records.store import read_records, write_records
@@ -252,3 +252,8 @@ def test_the_full_build_makes_the_crops_then_the_serving_form(
     calls.clear()
     scw_build_pop_index(tmp_path, "pop-all")
     assert calls == ["bundle"]
+
+
+def test_a_refusal_seen_twice_is_final_and_a_dropped_connection_is_not() -> None:
+    assert "http_403" in FINAL_FAILURES
+    assert "connection" not in FINAL_FAILURES

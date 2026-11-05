@@ -142,8 +142,9 @@ def build_lists(  # noqa: PLR0915 (one pass over the rows)
     return report
 
 
-#: Why a file is no photo for good: a rerun would get the same. Anything else may be retried.
-FINAL_FAILURES = frozenset({"not_an_image", "unreadable", "missing"})
+#: Why a file is no photo for good: a rerun gets the same (POP refused every 403 twice, hours
+#: apart). Anything else may be retried.
+FINAL_FAILURES = frozenset({"not_an_image", "unreadable", "missing", "http_403"})
 _REF_PREFIX = re.compile(r"[A-Za-z]*")
 
 
