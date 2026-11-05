@@ -436,7 +436,7 @@ class Engine:
         elif picture is not None and self.captions is not None:
             tick = time.monotonic()
             if isinstance(self.captions, HostedCaptions):
-                reading = self.captions.reading(request.image)
+                reading = self.captions.reading(request.image, picture)
                 caption, sent_to = reading.text, reading.sent_to
             else:
                 caption = clean_caption(self.captions.read(request.image))

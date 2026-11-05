@@ -119,6 +119,20 @@ def test_a_print_says_where_it_went(monkeypatch: pytest.MonkeyPatch) -> None:
     assert response.caption_sent_to == "Mistral Large 4"
 
 
+def test_the_print_stays_home_when_its_place_is_known() -> None:
+    model = _Model()
+    image = PILImage.new("RGB", (64, 48), (220, 220, 220))
+    image.paste((10, 10, 10), (5, 5, 40, 30))
+    data = io.BytesIO()
+    image.save(data, format="JPEG", quality=95)
+    photo = data.getvalue()
+    reader, _ = _reader(model)
+    reader.reading(photo)
+    whole = json.dumps(model.bodies[0])
+    reader.reading(photo, _PICTURE)
+    assert json.dumps(model.bodies[1]) != whole
+
+
 def test_a_caption_given_by_the_visitor_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     engine, _ = h.engine()
     model = _Model()

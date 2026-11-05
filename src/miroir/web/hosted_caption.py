@@ -2,7 +2,9 @@
 
 The Mistral model of the agentic search (`miroir.web.chat_model`), the prompt of the open
 reader (`miroir.caption.CAPTION_QUESTION`). Only a photo `images.mount` took for a print on its
-card comes here, one call a photo, under a small cap per day (`Settings.caption_day_usd`).
+card comes here, one call a photo, under a small cap per day (`Settings.caption_day_usd`). The
+print itself is painted over and stays at home: on 20 T1 prints the card alone found as many
+right answers as the whole photo (results.md, "T1 prints read by the hosted model").
 Over the cap, without an answer in `CAPTION_WAIT_S`, or on any refusal the search goes on
 without the caption. `CaptionReading.sent_to` says when the photo left, so the page can say so.
 
@@ -34,8 +36,8 @@ from miroir.web.chat_spend import Budget, Hold, Limits, SpendStore
 logger = logging.getLogger(__name__)
 
 MODEL_LABEL = "Mistral Large 4"
-#: Seconds a search waits for the caption.
-CAPTION_WAIT_S = 12.0
+#: Seconds a search waits for the caption (the card alone: 12 s at the 90th percentile, 2026-11-05).
+CAPTION_WAIT_S = 20.0
 #: What a call is held as until its cost is known, and counted as if no answer tells.
 GUESS_USD = 0.01
 
@@ -109,9 +111,11 @@ class HostedCaptions:
     def read(self, jpeg: bytes) -> str:
         return self.reading(jpeg).text
 
-    def reading(self, jpeg: bytes) -> CaptionReading:
+    def reading(self, jpeg: bytes, picture: Picture | None = None) -> CaptionReading:
+        """The caption of a photo, with the `picture` on it left out."""
+        sent = jpeg if picture is None else without_picture(jpeg, picture)
         with self._lock:
-            return asyncio.run(self._read(jpeg))
+            return asyncio.run(self._read(sent))
 
     async def _read(self, jpeg: bytes) -> CaptionReading:
         hold = await self._budget.hold(0.0, GUESS_USD)

@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
+from miroir.images.mount import Picture
 from miroir.jobs.openrouter import JSON, ChatAnswer, ToolCall
 from miroir.outlines import Outlines, fake_outlines
 from miroir.web.engine import (
@@ -87,8 +88,8 @@ class FakeCaptions(HostedCaptions):
     def __init__(self) -> None:
         """No model, no cap."""
 
-    def reading(self, jpeg: bytes) -> CaptionReading:
-        del jpeg
+    def reading(self, jpeg: bytes, picture: Picture | None = None) -> CaptionReading:
+        del jpeg, picture
         return CaptionReading(FAKE_CAPTION, MODEL_LABEL)
 
 

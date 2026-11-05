@@ -1,0 +1,130 @@
+{
+ "index": "full-f2",
+ "tune_prints": {
+  "no caption": {
+   "prints": 20,
+   "hit@10": 40.0
+  },
+  "qwen3-vl-4b": {
+   "prints": 20,
+   "hit@10": 90.0
+  },
+  "mistral, whole": {
+   "prints": 20,
+   "hit@10": 90.0
+  },
+  "mistral, card": {
+   "prints": 20,
+   "hit@10": 90.0
+  }
+ },
+ "all_tune_prints_hit@10": {
+  "no caption": 45.7,
+  "qwen3-vl-4b": 89.9
+ },
+ "seconds_p50": 7.18,
+ "seconds_max": 36.64,
+ "usd": 0.1785,
+ "captions": {
+  "5dc89f29093500dd": {
+   "qwen": "LUNAY (Loir-et-Cher) Eglise, mur Sud: Sacristie",
+   "whole": "LUNAY (Loir-et-Cher) Eglise, mur Sud. Sacristie",
+   "card": "LUNAY (Loir-et-Cher) Eglise, mur Sud. Sacristie"
+  },
+  "2895083a329179f8": {
+   "qwen": "PARIS IVe (75) 6 rue de Fourcy Cour, côté Sud-Ouest Escalier.",
+   "whole": "PARIS IVe 6 rue de Fourcy Cour, côté Sud-Ouest Escalier.",
+   "card": "PARIS IVe"
+  },
+  "2ed8d37617a4b3d1": {
+   "qwen": "AUDRESSEIN (Ariège) Eglise Notre-Dame de Tramessaygues Porche, arc Nord.",
+   "whole": "AUDRESSEIN (Ariège) Église Notre-Dame de Tramessaygues Porche, arc Nord.",
+   "card": "AUDRESSEIN (Ariège) Église Notre-Dame de Tramessaygues Porche, arc Nord."
+  },
+  "46876b51ee72aa94": {
+   "qwen": "FONTAINEBLEAU (Seine-et-Marne) Palais, rez-de-chaussée salle à l'Ouest de la Porte Dorée.",
+   "whole": "FONTAINEBLEAU (Seine-et-Marne) Palais, rez-de-chaussée salle à l'Ouest de la Porte Dorée.",
+   "card": "FONTAINEBLEAU (Seine-et-Marne) Palais, rez-de-chaussée salle à l'Ouest de la Porte Dorée."
+  },
+  "f538f1f99071b200": {
+   "qwen": "SAINT-PÉ-D'ARDET (Haute-Garonne) Eglise Choeur.",
+   "whole": "SAINT-PÉ-D'ARDET (Haute-Garonne) Eglise Choeur.",
+   "card": "SAINT-PÉ-D'ARDET (Haute-Garonne) Eglise Choeur."
+  },
+  "f5ed962d6e62ac3d": {
+   "qwen": "HOUDAN (Yvelines) Eglise île chapelle nord du choeur Mur ouest.",
+   "whole": "HOUDAN (Yvelines) Église 1ère chapelle nord du choeur Mur ouest.",
+   "card": "HOUDAN (Yvelines) Église 1ère chapelle nord du choeur Mur ouest."
+  },
+  "111a3cbacb341376": {
+   "qwen": "AVIGNON (Vaucluse) Hôtel Blanchetti Cour",
+   "whole": "AVIGNON (Vaucluse) Hôtel Blanchetti Cour",
+   "card": "AVIGNON (Vaucluse) Hôtel Blanchetti Cour"
+  },
+  "5b735dd3e82bffd9": {
+   "qwen": "GUEBELLER (Haut-Rhin) Ancienne église des Dominicains Jubé, mur est Registre inférieur, partie centrale",
+   "whole": "GUEBWILLER (Haut-Rhin)",
+   "card": "GUEBWILLER (Haut-Rhin) Ancienne église des Dominicains Jubé, mur est Registre inférieur, partie centrale"
+  },
+  "19bc048cc010e89e": {
+   "qwen": "RUNAN (Côtes-du-Nord) Eglise, angle Sud-Ouest.",
+   "whole": "RUNAN (Côtes-du-Nord) Eglise, angle Sud-Ouest ossuaire, face Ouest.",
+   "card": "RUNAN (Côtes-du-Nord)"
+  },
+  "bae400978b6e6076": {
+   "qwen": "BESANÇON (Doubs) Cathédrale",
+   "whole": "BESANÇON (Doubs) Cathédrale",
+   "card": "BESANÇON (Doubs)"
+  },
+  "f45e455b027065af": {
+   "qwen": "PRANES (Vaucluse) Tour Ferande.",
+   "whole": "PERNES (Vaucluse)",
+   "card": "PEENES (Vaucluse)"
+  },
+  "25e76b67659bb616": {
+   "qwen": "Santenay (Côte-d'Or) Eglise Saint-Jean de Narosse",
+   "whole": "21-Côte-d'Or Santenay Eglise Saint-Jean de Narosse",
+   "card": "21-Côte-d'Or Santenay Eglise Saint-Jean de Narosse Peintures de la nef"
+  },
+  "177b5e573ad812de": {
+   "qwen": "ANGERS (Maine et Loire) Ancien Couvent de la Baumette Première petite salle.",
+   "whole": "ANGERS (Maine et Loire) Ancien Couvent de la Baume Première petite salle.",
+   "card": "ANGERS (Maine et Loire) Ancien Couvent de la Baurnette Première petite salle."
+  },
+  "b5292ad84d686cfb": {
+   "qwen": "CARCASSONNE (Aude) Château Comtal de la Cité Donjon Salle du 1er étage, mur Ouest.",
+   "whole": "CARCASSONNE (Aude) Château Comtal de la Cité Donjon Salle du 1er étage, mur Ouest",
+   "card": "CARCASSONNE (Aude) Château Comtal de la Cité Donjon Salle du 1er étage, mur Ouest"
+  },
+  "1843477daed4274c": {
+   "qwen": "BOUSSAC-BOURG (Creuse) Église sud, dite \"chapelle Notre-Dame\" Abside, cul de four",
+   "whole": "BOUSSAC-BOURG (Creuse) Eglise sud, dite \"chapelle Notre-Dame\" Abside, cul de four",
+   "card": "BOUSSAC-BOURG (Creuse) Église sud, dite \"chapelle Notre-Dame\" Abside, cul de four"
+  },
+  "770d1fbe215b70c3": {
+   "qwen": "CHALONS-SUR-MARNE (Marne) Église Notre-Dame Façade ouest",
+   "whole": "CHALONS-SUR-MARNE (Marne) Eglise Notre-Dame Facade ouest",
+   "card": "CHALONS-SUR-MARNE (Marne) Eglise Notre-Dame Façade ouest"
+  },
+  "685cc1341463fdd2": {
+   "qwen": "CADILLAC (Gironde) Château.",
+   "whole": "CADILLAC (Gironde) Château.",
+   "card": "CADILLAC (Gironde) Château."
+  },
+  "0928df52c8ea6791": {
+   "qwen": "CLOYES (Eure-et-Loir ) Chapelle N.D. d'Yron Chateau",
+   "whole": "CLOYES (Eure-et-Loir ) Chapelle N.D. d'Yron Choeur",
+   "card": "CLOYES (Eure-et-Loir ) Chapelle N.D. d'Yron Choeur"
+  },
+  "9143592dd66bcde8": {
+   "qwen": "MERIONY (Indre) Chapelle de Plaincourault Nef Voûte",
+   "whole": "MERIGNY (Indre) Chapelle de Plaincourault Nef Voûte",
+   "card": "MERIGNY (Indre)"
+  },
+  "919115d4c8584ed7": {
+   "qwen": "VILLEMER (Seine et Marne) Eglise",
+   "whole": "VILLEMER (Seine et Marne)",
+   "card": "VILLEMER (Seine et Marne)"
+  }
+ }
+}

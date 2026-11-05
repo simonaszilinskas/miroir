@@ -136,7 +136,7 @@ function Quick({ query, deepEnabled, onDeeper, photo, onEdit, onRefine }: Props 
           )}
           {response.caption_sent_to && (
             <p className="fr-text--sm mr-muted">
-              Votre photo a été envoyée au modèle {response.caption_sent_to} pour lire la légende de son carton.
+              Le carton de votre photo, sans l’image elle-même, a été envoyé au modèle {response.caption_sent_to} pour en lire la légende.
             </p>
           )}
           {response.nearby != null && <p className="fr-text--sm mr-muted">Ce qui est près de {query.nearMe ? "vous" : "l’endroit de la photo"} passe devant.</p>}

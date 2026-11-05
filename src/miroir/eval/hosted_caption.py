@@ -132,7 +132,8 @@ def run_hosted(settings: Settings, *, max_usd: float) -> Path:
     archive = settings.data_root / "archive"
     queries = {q.query_image_id: q for q in load_queries(settings, "T1", "tune")}
     allowed = read_publishable(folder / PUBLISHABLE_FILE)
-    ids = pick_prints(list(queries), {i for i in queries if allowed.allows(i)}, PRINTS)
+    photos = {i for i in queries if (archive / "raw" / f"{i}.jpg").exists()}
+    ids = pick_prints(list(queries), {i for i in photos if allowed.allows(i)}, PRINTS)
     answers = _read(settings, ids, archive / "raw", archive / "captions-hosted.jsonl", max_usd)
     open_caption = {
         r["image_id"]: r["caption"]
@@ -179,11 +180,12 @@ def run_hosted(settings: Settings, *, max_usd: float) -> Path:
     for name, captions in arms.items():
         got = [hit(i, c) for i, c in captions.items()]
         scores[name] = {"prints": len(got), "hit@10": round(100 * float(np.mean(got)), 1)}
+    stored = [i for i in queries if (archive / "raw" / f"{i}.jpg").exists()]
     every = {
         name: round(100 * float(np.mean([hit(i, c) for i, c in captions.items()])), 1)
         for name, captions in {
-            "no caption": dict.fromkeys(queries, ""),
-            "qwen3-vl-4b": {i: str(open_caption.get(i, "")) for i in queries},
+            "no caption": dict.fromkeys(stored, ""),
+            "qwen3-vl-4b": {i: str(open_caption.get(i, "")) for i in stored},
         }.items()
     }
     seconds = sorted(float(str(r["seconds"])) for r in answers.values())
