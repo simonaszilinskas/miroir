@@ -14,11 +14,12 @@ import zipfile
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image as PILImage
 from pydantic import SecretStr
 from typer.testing import CliRunner
 
@@ -66,9 +67,12 @@ from miroir.jobs.scaleway import (
 from miroir.jobs.scw_run import Shell
 from miroir.jobs.wake import (
     FunctionsApi,
+    art_names,
     deploy_wake,
+    prepare_art,
     remove_wake,
     remove_wake_machine,
+    small_jpeg,
     wake_zip,
 )
 from miroir.jobs.wake_server import Budget, Journal, Seen, Session, Target, Waker
@@ -77,6 +81,9 @@ from miroir.web.fake import LocalBackend
 from miroir.web.visits import VisitMark, last_visit
 from tests import web_helpers as h
 from tests.helpers import FIXTURE_EXPORTS, MemoryStore
+
+if TYPE_CHECKING:
+    from types_boto3_s3 import S3Client
 
 PASSWORD = "test-mot-de-passe"
 HOUR = 3600.0
@@ -1056,7 +1063,7 @@ class FakeFunctions:
             self.functions.append({**body, "id": "f1", "domain_name": DOMAIN, "status": "created"})
             return httpx.Response(200, json=self.functions[-1])
         if path == "/functions/f1/upload-url":
-            assert request.url.params["content_length"] == str(len(wake_zip()))
+            assert int(request.url.params["content_length"]) > 0
             return httpx.Response(200, json={"url": "https://upload.example/x", "headers": {}})
         if path == "/functions/f1/deploy":
             self.functions[0]["status"] = self.status
@@ -1081,6 +1088,9 @@ def deploying(
     demo, machine = made(settings, fake, clock)
     demo.power_off(machine)
     monkeypatch.setattr(wake_jobs, "wait_site", lambda *_: 1.0)
+    settings.wake_art_dir.mkdir()
+    for name in art_names():
+        (settings.wake_art_dir / name).write_bytes(b"une image")
     return (
         replace(demo, wake_link=lambda _: link, sleep=lambda _: None),
         seen(fake),
@@ -1145,10 +1155,12 @@ def test_the_function_runs_what_the_zip_holds(
 ) -> None:
     demo, machine, fake = deploying(settings, monkeypatch, FakeWake())
     deploy_wake(demo, machine, functions_api(settings, fake), bucket=no_bucket)
-    assert fake.uploads[0].content == wake_zip()
+    assert fake.uploads[0].content == wake_zip(settings)
     assert fake.uploads[0].headers["Content-Type"] == "application/octet-stream"
-    with zipfile.ZipFile(io.BytesIO(wake_zip())) as archive:
-        assert archive.namelist() == ["wake_server.py"]
+    with zipfile.ZipFile(io.BytesIO(wake_zip(settings))) as archive:
+        names = archive.namelist()
+        assert names[:2] == ["wake_server.py", "wake_art.json"]
+        assert sorted(names[2:]) == sorted(f"oeuvres/{name}" for name in art_names())
         assert b"def handle(event" in archive.read("wake_server.py")
 
 
@@ -1243,6 +1255,47 @@ def test_the_function_stays_when_its_journal_cannot_be_read(settings: Settings) 
     with pytest.raises(RuntimeError, match="cannot be checked"):
         remove_wake(demo, seen(fake), functions_api(settings, FakeFunctions()))
     assert read_state(demo.state_path).wake_url == WAKE_URL
+
+
+def test_a_deployment_needs_the_images_of_the_works(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demo, machine, fake = deploying(settings, monkeypatch, FakeWake())
+    (settings.wake_art_dir / art_names()[0]).unlink()
+    with pytest.raises(RuntimeError, match="demo wake-art"):
+        deploy_wake(demo, machine, functions_api(settings, fake), bucket=no_bucket)
+    assert fake.calls == []
+
+
+def jpeg(width: int, height: int) -> bytes:
+    out = io.BytesIO()
+    PILImage.radial_gradient("L").resize((width, height)).save(out, "JPEG", quality=95)
+    return out.getvalue()
+
+
+def test_a_big_image_comes_out_small_and_light() -> None:
+    small = small_jpeg(jpeg(1024, 700))
+    assert len(small) <= wake_jobs.ART_BYTES
+    assert PILImage.open(io.BytesIO(small)).size == (900, 615)
+
+
+def test_a_small_image_is_never_enlarged() -> None:
+    assert PILImage.open(io.BytesIO(small_jpeg(jpeg(400, 512)))).size == (400, 512)
+
+
+def test_the_works_come_from_the_images_bucket(settings: Settings) -> None:
+    keys: list[str] = []
+
+    class Bucketful:
+        def get_object(self, *, Bucket: str, Key: str) -> dict[str, object]:  # noqa: N803
+            assert Bucket == "miroir-images"
+            keys.append(Key)
+            return {"Body": io.BytesIO(jpeg(64, 64))}
+
+    assert prepare_art(settings, cast("S3Client", Bucketful())) == len(art_names())
+    name = art_names()[0]
+    assert f"full/{name[:2]}/{name}" in keys
+    assert (settings.wake_art_dir / name).read_bytes().startswith(b"\xff\xd8")
 
 
 def test_demo_wake_prints_the_address(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:

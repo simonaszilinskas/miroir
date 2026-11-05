@@ -391,6 +391,11 @@ class Settings(BaseSettings):
         return self.scaleway_dir / "demo"
 
     @property
+    def wake_art_dir(self) -> Path:
+        """The small images of the waiting page's works (`miroir demo wake-art`). Not in git."""
+        return self.scaleway_dir / "wake-art"
+
+    @property
     def scaleway_dir(self) -> Path:
         """Per-machine SSH keys and known hosts (`miroir scw`), the machines' ledger and the
         smoke-test results."""

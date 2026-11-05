@@ -111,6 +111,18 @@ def demo_wake() -> None:
     typer.echo(f"at rest, with the demo machine: {_month_at_rest(demo)}")
 
 
+@app.command("wake-art")
+def demo_wake_art() -> None:
+    """Copy the waiting page's works from the images bucket, small. `demo wake` then ships them.
+    Run it again after a change to `src/miroir/jobs/wake_art.json`."""
+    from miroir.jobs.objects import s3_client  # noqa: PLC0415
+    from miroir.jobs.wake import prepare_art  # noqa: PLC0415
+
+    settings = get_settings()
+    count = prepare_art(settings, s3_client(settings))
+    typer.echo(f"{count} images in {settings.wake_art_dir}")
+
+
 @app.command("wake-remove")
 def demo_wake_remove() -> None:
     """Delete the wake function. Its bucket stays, and `demo wake` makes it again."""

@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import ast
 import base64
+import hashlib
 import json
 import logging
+import re
 import sys
 from email.message import Message
 from io import BytesIO
@@ -36,6 +38,7 @@ from miroir.jobs.wake_server import (
     Scaleway,
     Seen,
     Session,
+    Status,
     StorageError,
     Target,
     Waker,
@@ -122,8 +125,20 @@ class Rig:
         body = f"password={quote(password)}".encode()
         return self.pages.respond("POST", "/", address, body)
 
-    def get(self, path: str = "/") -> wake_server.Answer:
-        return self.pages.respond("GET", path, "1.2.3.4", b"")
+    def get(self, path: str = "/", cookie: str = "") -> wake_server.Answer:
+        return self.pages.respond("GET", path, "1.2.3.4", b"", cookie)
+
+    def post(self, path: str, cookie: str = "") -> wake_server.Answer:
+        return self.pages.respond("POST", path, "1.2.3.4", b"", cookie)
+
+    def cookie(self) -> str:
+        """What the browser sends back after the right password."""
+        answer = self.login()
+        assert answer.cookie is not None
+        return answer.cookie.split(";")[0]
+
+    def state(self, cookie: str = "") -> dict[str, object]:
+        return cast("dict[str, object]", json.loads(self.get("/etat", cookie).body))
 
     def sessions(self) -> list[Session]:
         return self.waker.journal.sessions()
@@ -325,7 +340,7 @@ def test_when_the_site_answers_visitors_go_there_without_a_password(rig: Rig) ->
     rig.machine.run()
     rig.up = True
     rig.waker.status()
-    for path in ("/", "/attente"):
+    for path in ("/", "/entrer"):
         answer = rig.get(path)
         assert (answer.status, answer.location) == (302, SITE)
 
@@ -340,7 +355,8 @@ def test_a_machine_powered_on_from_the_mac_is_waited_for_not_started(rig: Rig) -
     rig.up = True
     rig.waker.status()
     assert rig.login(address="5.6.7.8").location == "/attente"  # the form stays on its origin
-    assert rig.get("/attente").location == SITE
+    assert rig.get("/attente").status == 200
+    assert rig.get("/entrer").location == SITE
 
 
 def test_a_machine_shutting_down_is_not_powered_on(rig: Rig) -> None:
@@ -477,6 +493,343 @@ def test_journal_lines_read_back() -> None:
         Session(1.0, "L4", 0.5, 2.0),
         Session(3.0, "L4", cancelled=True, failed=3.5),
     ]
+
+
+# --- one password only -------------------------------------------------------------------------
+
+
+def pass_in(location: str | None) -> str:
+    assert location is not None
+    assert location.startswith(f"{SITE}{wake_server.PASS_PATH}?pass=")
+    return location.split("=", 1)[1]
+
+
+def test_the_right_password_leaves_a_cookie_the_browser_keeps_to_itself(rig: Rig) -> None:
+    cookie = rig.login().cookie
+    assert cookie is not None
+    name, _, attributes = cookie.partition(";")
+    assert name.startswith(f"{wake_server.COOKIE}=")
+    assert wake_server.cookie_ok(name.split("=")[1], PASSWORD, rig.clock.now + 3599)
+    assert not wake_server.cookie_ok(name.split("=")[1], PASSWORD, rig.clock.now + 3601)
+    for part in ("Path=/", "Max-Age=3600", "HttpOnly", "Secure", "SameSite=Lax"):
+        assert part in attributes
+    assert PASSWORD not in cookie
+
+
+def test_a_wrong_password_leaves_no_cookie(rig: Rig) -> None:
+    assert rig.login("non").cookie is None
+
+
+def test_when_the_site_is_ready_the_cookie_gets_a_short_pass(rig: Rig) -> None:
+    cookie = rig.cookie()
+    rig.machine.run()
+    rig.up = True
+    answer = rig.get("/entrer", cookie)
+    assert answer.status == 302
+    token = pass_in(answer.location)
+    assert wake_server.pass_ok(token, PASSWORD, rig.clock.now + 60)
+    assert not wake_server.pass_ok(token, PASSWORD, rig.clock.now + 61)
+
+
+def test_without_the_cookie_no_pass_is_ever_given(rig: Rig) -> None:
+    rig.login()
+    assert rig.get("/attente").status == 200
+    rig.machine.run()
+    rig.up = True
+    for path in ("/", "/attente", "/entrer", "/etat"):
+        answer = rig.get(path)
+        assert "pass=" not in str(answer.location)
+        assert b"pass=" not in answer.body
+
+
+@pytest.mark.parametrize(
+    "cookie",
+    [
+        f"{wake_server.COOKIE}=faux",
+        f"{wake_server.COOKIE}={wake_server.make_cookie('autre', 2e6)}",
+        f"{wake_server.COOKIE}={wake_server.make_cookie(PASSWORD, 1.0)}",
+        f"{wake_server.COOKIE}={wake_server.make_pass(PASSWORD, 2e6)}",
+        f"un-autre={wake_server.make_cookie(PASSWORD, 2e6)}",
+    ],
+)
+def test_a_bad_cookie_is_no_cookie(rig: Rig, cookie: str) -> None:
+    rig.machine.run()
+    rig.up = True
+    assert rig.get("/entrer", cookie).location == SITE
+    rig.machine.state = "stopped"
+    assert 'type="password"' in text(rig.get("/", cookie))
+    assert rig.post("/allumer", cookie).location == "/"
+    assert rig.machine.calls == 0
+
+
+def test_a_cookie_among_others_is_found(rig: Rig) -> None:
+    cookie = rig.cookie()
+    rig.machine.run()
+    rig.up = True
+    pass_in(rig.get("/entrer", f"a=1; {cookie}; b=2").location)
+
+
+def test_a_valid_cookie_turns_the_site_on_with_one_click(rig: Rig) -> None:
+    cookie = rig.cookie()
+    rig.machine.stop()
+    rig.clock.now += FAILURE_SHOWN_S + START_GRACE_S  # still inside the hour
+    page_shown = text(rig.get("/", cookie))
+    assert 'type="password"' not in page_shown
+    assert 'action="/allumer"' in page_shown
+    assert rig.post("/allumer", cookie).location == "/attente"
+    assert rig.machine.calls == 2
+
+
+def test_the_one_click_keeps_every_refusal(rig: Rig) -> None:
+    cookie = rig.cookie()
+    rig.machine.stop()
+    rig.clock.now += FAILURE_SHOWN_S + START_GRACE_S
+    rig.budget(spent_eur=95.0, sent_at=rig.clock.now)
+    assert "Budget atteint" in text(rig.get("/", cookie))
+    assert "Budget atteint" in text(rig.post("/allumer", cookie))
+    assert rig.machine.calls == 1
+
+
+def test_no_stock_offers_the_one_click_too(rig: Rig) -> None:
+    cookie = rig.cookie()
+    rig.machine.stop()
+    rig.clock.now += FAILURE_SHOWN_S + START_GRACE_S
+    rig.machine.stock = False
+    answer = rig.post("/allumer", cookie)
+    assert "Pas de machine disponible" in text(answer)
+    assert 'action="/allumer"' in text(answer)
+    assert 'type="password"' not in text(answer)
+
+
+def test_a_form_never_reaches_another_address_through_a_redirect(rig: Rig) -> None:
+    # Browsers apply `form-action` to a form's redirects: the wait page moves on by itself.
+    cookie = rig.cookie()
+    rig.machine.run()
+    rig.up = True
+    assert rig.post("/allumer", cookie).location == "/attente"
+    answer = rig.get("/attente", cookie)
+    assert answer.status == 200
+    assert 'content="0;url=/entrer"' in text(answer)
+
+
+def test_a_visitor_who_comes_while_the_site_is_on_logs_in_at_the_site(rig: Rig) -> None:
+    rig.machine.run()
+    rig.up = True
+    answer = rig.get()
+    assert (answer.status, answer.location, answer.cookie) == (302, SITE, None)
+
+
+# --- the waiting page --------------------------------------------------------------------------
+
+
+def test_the_state_follows_what_scaleway_and_the_site_say(rig: Rig) -> None:
+    rig.login()
+    assert rig.state()["stage"] == "machine"
+    rig.machine.run()
+    assert rig.state()["stage"] == "site"
+    rig.up = True
+    assert rig.state()["stage"] == "ready"
+
+
+def test_the_state_says_how_long_the_wait_has_been(rig: Rig) -> None:
+    rig.login()
+    rig.clock.now += 130
+    assert rig.state() == {"stage": "machine", "waited": 130}
+
+
+def test_a_machine_powered_on_elsewhere_has_no_elapsed_time(rig: Rig) -> None:
+    rig.machine.run()
+    assert rig.state() == {"stage": "site", "waited": None}
+
+
+def test_the_state_of_an_off_machine_sends_the_page_back(rig: Rig) -> None:
+    assert rig.state()["stage"] == "other"
+
+
+def test_the_state_treats_a_blip_as_no_news(rig: Rig) -> None:
+    rig.login()
+
+    def fails() -> Seen:
+        raise NoAnswerError("timeout")
+
+    rig.machine.look = fails
+    assert rig.state()["stage"] == "unknown"
+
+
+def test_the_state_is_json_and_holds_no_pass(rig: Rig) -> None:
+    cookie = rig.cookie()
+    rig.machine.run()
+    rig.up = True
+    answer = rig.get("/etat", cookie)
+    assert answer.content_type == "application/json"
+    assert json.loads(answer.body) == {"stage": "ready", "waited": 0}
+
+
+def test_the_page_shows_each_stage_and_never_a_percentage(rig: Rig) -> None:
+    rig.login()
+    first = text(rig.get("/attente"))
+    assert 'data-stage="machine"' in first
+    assert 'role="status"' in first
+    assert 'aria-live="polite"' in first
+    assert "<progress" not in first
+    assert "%" not in first.split("</style>")[1].split("<script")[0]
+    rig.machine.run()
+    assert 'data-stage="site"' in text(rig.get("/attente"))
+
+
+def test_the_page_works_with_no_script(rig: Rig) -> None:
+    rig.login()
+    page_shown = text(rig.get("/attente"))
+    assert (
+        '<noscript><meta http-equiv="refresh" content="10;url=/attente"></noscript>' in page_shown
+    )
+
+
+def test_only_the_waiting_page_may_run_its_one_script(rig: Rig) -> None:
+    rig.login()
+    waiting = answer_event(rig.pages, event(path="/attente"))
+    policy = cast("dict[str, str]", waiting["headers"])["Content-Security-Policy"]
+    digest = base64.b64encode(hashlib.sha256(wake_server.SCRIPT.encode()).digest()).decode()
+    assert f"script-src 'sha256-{digest}'" in policy
+    assert "connect-src 'self'" in policy
+    assert "unsafe-eval" not in policy
+    assert f"<script>{wake_server.SCRIPT}</script>" in cast("str", waiting["body"])
+    plain = answer_event(rig.pages, event(path="/sante"))
+    policy = cast("dict[str, str]", plain["headers"])["Content-Security-Policy"]
+    assert "script-src" not in policy
+    assert "connect-src" not in policy
+
+
+def test_every_page_says_what_to_do_next() -> None:
+    for status, words in (
+        (Status.OVER_BUDGET, "Prévenez le porteur du projet"),
+        (Status.WRONG_TYPE, "Prévenez le porteur du projet"),
+        (Status.UNKNOWN, 'href="/"'),
+    ):
+        title, body = wake_server.REFUSED_PAGES[status]
+        assert title
+        assert words in body
+
+
+def test_pages_load_nothing_from_elsewhere(rig: Rig) -> None:
+    rig.login()
+    for page_shown in (text(rig.get("/attente")), text(rig.get("/nimporte"))):
+        assert "@font-face" not in page_shown
+        assert "url(" not in page_shown.replace("url=", "")
+        for source in re.findall(r'(?:src|href)="([^"]*)"', page_shown):
+            assert source.startswith(("/", "#"))
+
+
+# --- the works ---------------------------------------------------------------------------------
+
+
+NOTES = [
+    {
+        "image": "aa11",
+        "title": "Les <Sirènes>",
+        "by": "Un peintre",
+        "place": "Saint-Omer",
+        "date": "1867",
+        "credit": "Base Joconde",
+        "url": "https://pop.culture.gouv.fr/notice/joconde/A",
+        "alt": "Ulysse et les sirènes",
+    },
+    {
+        "image": "bb22",
+        "title": "Pont du Gard",
+        "by": "",
+        "place": "Gard",
+        "date": "",
+        "credit": "Photo : quelqu’un",
+        "url": "https://pop.culture.gouv.fr/notice/memoire/B",
+        "alt": "Les arches",
+    },
+]
+
+
+@pytest.fixture
+def gallery(tmp_path: Path) -> Rig:
+    rig = Rig()
+    (tmp_path / "aa11.jpg").write_bytes(b"\xff\xd8une image")
+    rig.pages = Pages(rig.waker, PASSWORD, clock=rig.clock, art=NOTES, art_folder=tmp_path)
+    return rig
+
+
+def test_the_wait_shows_one_work_and_its_notes(gallery: Rig) -> None:
+    gallery.login()
+    page_shown = text(gallery.get("/attente"))
+    assert page_shown.count('fetchpriority="high"') == 1
+    first = int(re.findall(r'data-first="(\d+)"', page_shown)[0])
+    work = NOTES[first]
+    assert f'src="/oeuvres/{work["image"]}.jpg"' in page_shown
+    assert f'alt="{work["alt"]}"' in page_shown
+    assert f'href="{work["url"]}" target="_blank"' in page_shown
+    assert work["credit"] in page_shown
+    assert "<Sirènes>" not in page_shown  # escaped in the page and in its data
+    data = page_shown.split('id="oeuvres"')[1].split(">", 1)[1].split("</script>")[0]
+    assert json.loads(data) == NOTES
+
+
+def test_the_first_work_is_drawn_at_random(gallery: Rig) -> None:
+    gallery.login()
+    seen = {re.findall(r'data-first="(\d+)"', text(gallery.get("/attente")))[0] for _ in range(60)}
+    assert seen == {"0", "1"}
+
+
+def test_a_work_comes_with_a_long_cache_and_as_base64(gallery: Rig) -> None:
+    done = answer_event(gallery.pages, event(path="/oeuvres/aa11.jpg"))
+    headers = cast("dict[str, str]", done["headers"])
+    assert headers["Content-Type"] == "image/jpeg"
+    assert headers["Cache-Control"] == "public, max-age=31536000, immutable"
+    assert done["isBase64Encoded"] is True
+    assert base64.b64decode(cast("str", done["body"])) == b"\xff\xd8une image"
+
+
+def test_a_work_is_served_without_asking_scaleway(gallery: Rig) -> None:
+    def fails() -> Seen:
+        raise AssertionError
+
+    gallery.machine.look = fails
+    assert gallery.get("/oeuvres/aa11.jpg").status == 200
+
+
+@pytest.mark.parametrize(
+    "path", ["/oeuvres/cc33.jpg", "/oeuvres/../budget.jpg", "/oeuvres/aa11.jpg/", "/oeuvres/"]
+)
+def test_only_the_named_works_are_served(gallery: Rig, path: str) -> None:
+    assert gallery.get(path).status == 404
+
+
+def test_a_work_missing_from_the_disk_is_a_404_the_page_skips(gallery: Rig) -> None:
+    assert gallery.get("/oeuvres/bb22.jpg").status == 404
+
+
+def test_only_the_waiting_page_shows_images(rig: Rig) -> None:
+    rig.login()
+    waiting = answer_event(rig.pages, event(path="/attente"))
+    assert "img-src 'self'" in cast("dict[str, str]", waiting["headers"])["Content-Security-Policy"]
+    plain = answer_event(rig.pages, event(path="/sante"))
+    assert "img-src" not in cast("dict[str, str]", plain["headers"])["Content-Security-Policy"]
+
+
+def test_without_notes_the_wait_shows_no_gallery(rig: Rig, tmp_path: Path) -> None:
+    assert wake_server.read_art(tmp_path) == []
+    rig.login()
+    assert 'id="oeuvres"' not in text(rig.get("/attente"))
+
+
+def test_the_notes_we_ship_are_complete_and_varied() -> None:
+    art = wake_server.read_art(Path(wake_server.__file__).parent)
+    assert 12 <= len(art) <= 20
+    assert len({work["image"] for work in art}) == len(art)
+    for work in art:
+        assert set(work) == {"image", "title", "by", "place", "date", "credit", "url", "alt"}
+        assert work["title"]
+        assert work["place"]
+        assert work["credit"]
+        assert work["alt"]
+        assert work["url"].startswith("https://pop.culture.gouv.fr/notice/")
+    assert {work["url"].split("/")[4] for work in art} == {"joconde", "memoire"}
 
 
 # --- passes and cookies ------------------------------------------------------------------------
@@ -659,7 +1012,27 @@ def event(
 def test_a_form_reaches_the_page_as_scaleway_sends_it(rig: Rig) -> None:
     done = answer_event(rig.pages, event("POST", body=f"password={PASSWORD}"))
     assert done["statusCode"] == 303
-    assert cast("dict[str, str]", done["headers"])["Location"] == "/attente"
+    headers = cast("dict[str, str]", done["headers"])
+    assert headers["Location"] == "/attente"
+    assert headers["Set-Cookie"].startswith(f"{wake_server.COOKIE}=")
+
+
+def test_the_cookie_comes_back_through_scaleways_headers_in_any_case(rig: Rig) -> None:
+    cookie = rig.cookie()
+    rig.machine.run()
+    rig.up = True
+    for name in ("Cookie", "cookie"):
+        back = event(path="/entrer")
+        cast("dict[str, str]", back["headers"])[name] = cookie
+        done = answer_event(rig.pages, back)
+        pass_in(cast("dict[str, str]", done["headers"])["Location"])
+
+
+def test_the_state_comes_back_as_json_through_the_function(rig: Rig) -> None:
+    rig.login()
+    done = answer_event(rig.pages, event(path="/etat"))
+    assert cast("dict[str, str]", done["headers"])["Content-Type"] == "application/json"
+    assert json.loads(cast("str", done["body"]))["stage"] == "machine"
 
 
 def test_a_form_in_base64_reaches_the_page_too(rig: Rig) -> None:

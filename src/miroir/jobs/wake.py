@@ -24,11 +24,13 @@ import zipfile
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import httpx
 
 from miroir.config import Settings
 from miroir.jobs import wake_server
+from miroir.jobs.bulk import FULL_PREFIX
 from miroir.jobs.demo import (
     DEMO_OFFER,
     Demo,
@@ -42,6 +44,9 @@ from miroir.jobs.demo import (
 from miroir.jobs.objects import Bucket, bucket_name
 from miroir.jobs.scaleway import JSON, InstanceApi, delete_machine
 
+if TYPE_CHECKING:
+    from types_boto3_s3 import S3Client
+
 NAME = "miroir-wake"
 RUNTIME = "python312"
 HANDLER = "wake_server.handle"
@@ -53,6 +58,9 @@ READY_TIMEOUT_S = 10 * 60
 #: Its name reaches the DNS about a minute after that.
 PAGE_TIMEOUT_S = 5 * 60
 POLL_S = 5.0
+#: The waiting page's images: light enough for a phone, and for the zip.
+ART_SIDE = 900
+ART_BYTES = 80_000
 
 
 class FunctionsApi(InstanceApi):
@@ -107,13 +115,57 @@ class FunctionsApi(InstanceApi):
         self._call("POST", f"{self._base}/functions/{function_id}/deploy", body={})
 
 
-def wake_zip() -> bytes:
-    """The function's code: one file, named as `HANDLER` says."""
-    code = Path(wake_server.__file__).read_bytes()
+def art_names() -> list[str]:
+    """The image files of the works the notes name."""
+    here = Path(wake_server.__file__).parent
+    return [f"{work['image']}.jpg" for work in wake_server.read_art(here)]
+
+
+def wake_zip(settings: Settings) -> bytes:
+    """The function's code: its file, named as `HANDLER` says, with the notes on the works and
+    their small images. Images stay out of git: they come from `prepare_art`."""
+    here = Path(wake_server.__file__).parent
+    missing = [n for n in art_names() if not (settings.wake_art_dir / n).is_file()]
+    if missing:
+        msg = f"{len(missing)} work(s) have no image: run `uv run miroir demo wake-art`"
+        raise RuntimeError(msg)
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("wake_server.py", code)
+        archive.writestr("wake_server.py", (here / "wake_server.py").read_bytes())
+        archive.writestr(wake_server.ART_FILE, (here / wake_server.ART_FILE).read_bytes())
+        for name in art_names():
+            data = (settings.wake_art_dir / name).read_bytes()
+            archive.writestr(f"{wake_server.ART_FOLDER}/{name}", data, zipfile.ZIP_STORED)
     return out.getvalue()
+
+
+def small_jpeg(data: bytes) -> bytes:
+    """At most `ART_SIDE` px on the long side, never enlarged, and at most `ART_BYTES`."""
+    from PIL import Image  # noqa: PLC0415 (the fetch extra)
+
+    with Image.open(io.BytesIO(data)) as image:
+        small = image.convert("RGB")
+    small.thumbnail((ART_SIDE, ART_SIDE))
+    out = io.BytesIO()
+    for quality in range(84, 30, -6):
+        out = io.BytesIO()
+        small.save(out, "JPEG", quality=quality, progressive=True, optimize=True)
+        if out.tell() <= ART_BYTES:
+            break
+    return out.getvalue()
+
+
+def prepare_art(settings: Settings, s3: S3Client) -> int:
+    """Copy each work's image from the images bucket into `Settings.wake_art_dir`, small.
+    Returns how many files it wrote."""
+    bucket = bucket_name(settings, Bucket.IMAGES)
+    folder = settings.wake_art_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in art_names():
+        key = f"{FULL_PREFIX}/{name[:2]}/{name}"
+        data = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+        (folder / name).write_bytes(small_jpeg(data))
+    return len(art_names())
 
 
 def function_spec(demo: Demo, machine: DemoMachine) -> JSON:
@@ -180,6 +232,7 @@ def deploy_wake(
     """Make or refresh the function. Refused when one full session would pass the cap. The
     budget goes first: a page with no budget refuses to wake. Returns the page's address."""
     spec = function_spec(demo, machine)
+    code = wake_zip(demo.settings)
     state = demo.settle(machine)
     demo.check_budget(demo.settings.demo_max_hours)
     bucket(demo.settings)
@@ -194,7 +247,7 @@ def deploy_wake(
     )
     function_id, url = str(function["id"]), f"https://{function['domain_name']}"
     write_state(demo.state_path, replace(read_state(demo.state_path), wake_url=url))
-    functions.upload(function_id, wake_zip())
+    functions.upload(function_id, code)
     functions.deploy(function_id)
     _wait_ready(demo, lambda: functions.get_function(function_id), "the wake function")
     wait_site(f"{url}/sante", PAGE_TIMEOUT_S)
