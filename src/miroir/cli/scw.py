@@ -627,13 +627,15 @@ def scw_build_pop_index(
     index: Annotated[str, typer.Option(help="pop-all or pop-full.")] = "pop-all",
 ) -> None:
     """Gather the vectors and build the `pop-all` bundle. Runs on a Scaleway machine."""
-    from miroir.index.crop_bundle import build_full_crops  # noqa: PLC0415
+    from miroir.index.cpu_forms import build_forms  # noqa: PLC0415
+    from miroir.index.crop_bundle import FULL_CROPS, build_full_crops  # noqa: PLC0415
     from miroir.index.pop_all import BUILDS, POP_FULL, build_on_machine  # noqa: PLC0415
 
     settings = get_settings()
     build_on_machine(settings, work, BUILDS[index])
     if BUILDS[index] is POP_FULL:
         build_full_crops(settings)
+        build_forms(settings, FULL_CROPS, work / "forms")
 
 
 @app.command("pop-index")

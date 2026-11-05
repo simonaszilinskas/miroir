@@ -12,7 +12,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from miroir.cli.scw import scw_build_pop_index
 from miroir.config import POP_ASSET_HOST, Settings
+from miroir.index import cpu_forms, crop_bundle, pop_all
 from miroir.index.pop_all import gather_pieces
 from miroir.jobs.bulk import DUMP_VECTORS_ROOT, embed_job, piece_key
 from miroir.jobs.crop_embed import DUMP_NAME, Precision, dump_spec, full_spec
@@ -232,3 +234,21 @@ def test_vectors_gather_from_every_root_and_a_missing_piece_is_no_error(tmp_path
     )
     assert sorted(rows) == ["a", "b", "c"]
     assert sorted(rows.values()) == [0, 1, 2]
+
+
+def test_the_full_build_makes_the_crops_then_the_serving_form(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(pop_all, "build_on_machine", lambda *_a: calls.append("bundle"))
+    monkeypatch.setattr(crop_bundle, "build_full_crops", lambda _s: calls.append("crops"))
+
+    def forms(_settings: Settings, source: str, work: Path) -> None:
+        calls.append(f"forms {source} {work.name}")
+
+    monkeypatch.setattr(cpu_forms, "build_forms", forms)
+    scw_build_pop_index(tmp_path, "pop-full")
+    assert calls == ["bundle", "crops", "forms pop-full-crops forms"]
+    calls.clear()
+    scw_build_pop_index(tmp_path, "pop-all")
+    assert calls == ["bundle"]
