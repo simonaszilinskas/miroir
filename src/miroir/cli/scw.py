@@ -260,6 +260,16 @@ def scw_dump_lists(
             typer.echo(f"sent {key}")
 
 
+@app.command("dump-second-pass")
+def scw_dump_second_pass(
+    before: Annotated[Path, typer.Option(help="Files with vectors before the dump's run.")],
+) -> None:
+    """After the first embedding run: list the stored files it missed. Starts no machine."""
+    from miroir.jobs.dump_lists import write_second_pass  # noqa: PLC0415
+
+    typer.echo(f"{write_second_pass(get_settings(), before):,} files left to embed")
+
+
 @app.command("dump-finish")
 def scw_dump_finish(
     jobs: Annotated[str, typer.Option(help="job:shards of each run, e.g. dump-pop:8,dump-www2:1.")],

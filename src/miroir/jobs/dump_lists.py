@@ -12,23 +12,27 @@ to `lists/<group>.parquet` in `Settings.dump_dir`, `image-files.parquet` holds e
 from __future__ import annotations
 
 import csv
+import io
 import json
 import logging
 import re
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
 from urllib.parse import unquote, urlsplit
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from miroir.config import POP_ASSET_HOST, Settings
-from miroir.jobs.bulk import failures_key
-from miroir.jobs.objects import Bucket, bucket_name, s3_client
+from miroir.index.pop_all import A7_OPTION
+from miroir.jobs.bulk import DUMP_VECTORS_ROOT, FULL_PREFIX, failures_key
+from miroir.jobs.objects import Bucket, bucket_name, listing, s3_client
+from miroir.parallel import bounded_map
 from miroir.records.dump import file_key
 from miroir.records.model import Record
 from miroir.records.store import RecordsWriter, read_tables, records_from_tables
@@ -36,6 +40,8 @@ from miroir.records.store import RecordsWriter, read_tables, records_from_tables
 logger = logging.getLogger(__name__)
 
 GROUPS = ("pop", "www2", "parismusees", "other")
+#: Every file with a vector after the first run, for the second pass to skip.
+SECOND_SKIP_KEY = "lists/embedded-2.txt"
 
 
 def host_group(url: str) -> str:
@@ -215,6 +221,51 @@ def remove_failed(settings: Settings, failed: Mapping[str, str]) -> dict[str, ob
         json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     return report
+
+
+def files_left(
+    *, stored: Collection[str], embedded: Collection[str], in_pieces: Collection[str]
+) -> list[str]:
+    """Stored files with no vector yet: pieces are written once, so a file stored after its
+    piece was written is in neither list."""
+    done = set(embedded) | set(in_pieces)
+    return sorted(f for f in stored if f not in done)
+
+
+def piece_ids(settings: Settings, root: str, option_id: str) -> set[str]:
+    """The file ids of every piece of one model under `root`."""
+    s3 = s3_client(settings)
+    bucket = bucket_name(settings, Bucket.IMAGES)
+
+    def ids_of(key: str) -> list[str]:
+        body = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+        with np.load(io.BytesIO(body), allow_pickle=False) as data:
+            return [str(i) for i in data["ids"].tolist()]
+
+    keys = [item.key for item in listing(s3, bucket, f"{root}/{option_id}/")]
+    return {i for ids in bounded_map(ids_of, keys, workers=16) for i in ids}
+
+
+def stored_files(settings: Settings) -> set[str]:
+    s3 = s3_client(settings)
+    bucket = bucket_name(settings, Bucket.IMAGES)
+    return {Path(item.key).stem for item in listing(s3, bucket, f"{FULL_PREFIX}/")}
+
+
+def write_second_pass(settings: Settings, before: Path) -> int:
+    """Send the list the second embedding pass skips (`SECOND_SKIP_KEY`): every file with a
+    vector. Returns how many files are left to embed, and writes the first run's own files
+    to `new-files.txt`, for the crop run."""
+    embedded = set(before.read_text(encoding="utf-8").split())
+    in_pieces = piece_ids(settings, DUMP_VECTORS_ROOT, A7_OPTION)
+    left = files_left(stored=stored_files(settings), embedded=embedded, in_pieces=in_pieces)
+    body = "".join(f"{i}\n" for i in sorted(embedded | in_pieces)).encode()
+    s3_client(settings).put_object(
+        Bucket=bucket_name(settings, Bucket.IMAGES), Key=SECOND_SKIP_KEY, Body=body
+    )
+    new = sorted(in_pieces | set(left))
+    (settings.dump_dir / "new-files.txt").write_text("".join(f"{i}\n" for i in new), "utf-8")
+    return len(left)
 
 
 def upload_lists(settings: Settings) -> list[str]:
