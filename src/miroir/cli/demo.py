@@ -99,6 +99,48 @@ def demo_crops(
     typer.echo(f"site up at {machine.url} with {index} ({waited:.0f} s to load)")
 
 
+@app.command("wake")
+def demo_wake() -> None:
+    """Make or refresh the wake page, a Serverless Function: its code, the password, the keys
+    and the budget. Run it again after a code change or a new password. 3 min."""
+    from miroir.jobs.wake import FunctionsApi, deploy_wake  # noqa: PLC0415
+
+    demo, machine = _need_demo()
+    url = deploy_wake(demo, machine, FunctionsApi(demo.settings))
+    typer.echo(f"wake page at {url}")
+    typer.echo(f"at rest, with the demo machine: {_month_at_rest(demo)}")
+
+
+@app.command("wake-remove")
+def demo_wake_remove() -> None:
+    """Delete the wake function. Its bucket stays, and `demo wake` makes it again."""
+    from miroir.jobs.wake import FunctionsApi, remove_wake  # noqa: PLC0415
+
+    demo, machine = _need_demo()
+    remove_wake(demo, machine, FunctionsApi(demo.settings))
+    typer.echo("wake page removed: nobody can power the demo machine on without the Mac")
+
+
+@app.command("wake-machine-remove")
+def demo_wake_machine_remove(
+    *, yes: Annotated[bool, typer.Option("--yes", help="Delete without asking.")] = False
+) -> None:
+    """Delete the old wake machine, its disk and its address, and pay its time to the ledger.
+    Saves €4.45 a month. Check the new wake page first."""
+    from miroir.jobs.demo import find_wake  # noqa: PLC0415
+    from miroir.jobs.wake import remove_wake_machine  # noqa: PLC0415
+
+    demo, machine = _need_demo()
+    old = find_wake(demo.api)
+    if old is None:
+        typer.echo("no old wake machine")
+        return
+    if not yes and not typer.confirm(f"delete {old.server_id}, its disk and {old.address}?"):
+        raise typer.Abort
+    remove_wake_machine(demo, machine)
+    typer.echo(f"old wake machine deleted; at rest {_month_at_rest(demo)}")
+
+
 @app.command("up")
 def demo_up(
     idle_minutes: Annotated[
@@ -213,16 +255,18 @@ def demo_chat_logs() -> None:
 def demo_destroy(
     *, yes: Annotated[bool, typer.Option("--yes", help="Delete without asking.")] = False
 ) -> None:
-    """Delete the demo machine, its disk and its address (the URL changes after that)."""
-    from miroir.jobs.demo import find_wake  # noqa: PLC0415
+    """Delete the demo machine, its disk, its address (the URL changes after that) and the
+    wake page that powered it on."""
+    from miroir.jobs.demo import find_wake, read_state  # noqa: PLC0415
     from miroir.jobs.scaleway import delete_machine  # noqa: PLC0415
+    from miroir.jobs.wake import FunctionsApi, remove_wake  # noqa: PLC0415
 
     demo, machine = _need_demo()
-    wake = find_wake(demo.api)
-    if wake is not None:
+    old = find_wake(demo.api)
+    if old is not None:
         typer.echo(
-            f"the wake machine {wake.server_id} ({wake.zone}) still points at this one: "
-            "delete it first in the Scaleway console",
+            f"the old wake machine {old.server_id} ({old.zone}) still points at this one: "
+            "`uv run miroir demo wake-machine-remove` first",
             err=True,
         )
         raise typer.Exit(1)
@@ -231,6 +275,8 @@ def demo_destroy(
     if machine.state == "running":
         machine = demo.power_off(machine)
     demo.settle(machine)
+    if read_state(demo.state_path).wake_url is not None:
+        remove_wake(demo, machine, FunctionsApi(demo.settings))
     delete_machine(demo.api, machine.zone, machine.server_id)
     demo.state_path.unlink(missing_ok=True)
     typer.echo("deleted")

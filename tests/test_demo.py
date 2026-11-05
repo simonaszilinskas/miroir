@@ -5,14 +5,18 @@ machine, and the site's visit mark. A fake API in memory; no network, no SSH."""
 
 from __future__ import annotations
 
+import io
 import json
+import logging
 import os
 import random
+import zipfile
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import cast
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -22,6 +26,7 @@ from miroir.cli import demo as cli_demo
 from miroir.config import Settings
 from miroir.jobs import demo as demo_module
 from miroir.jobs import scaleway
+from miroir.jobs import wake as wake_jobs
 from miroir.jobs.demo import (
     DEMO_OFFER,
     Demo,
@@ -59,6 +64,13 @@ from miroir.jobs.scaleway import (
     leftovers,
 )
 from miroir.jobs.scw_run import Shell
+from miroir.jobs.wake import (
+    FunctionsApi,
+    deploy_wake,
+    remove_wake,
+    remove_wake_machine,
+    wake_zip,
+)
 from miroir.jobs.wake_server import Budget, Journal, Seen, Session, Target, Waker
 from miroir.web.app import create_app
 from miroir.web.fake import LocalBackend
@@ -1004,6 +1016,296 @@ def test_the_old_machine_needs_no_journal(settings: Settings) -> None:
     clock.now += HOUR
     replace(demo, wake_link=no_link).settle(seen(fake))
     assert [line["purpose"] for line in ledger(settings)].count("wake machine") == 1
+
+
+# --- deploying the wake function ----------------------------------------------------------------
+
+FUNCTIONS = "/functions/v1beta1/regions/fr-par"
+DOMAIN = "miroirwake-miroir-wake.functions.fnc.fr-par.scw.cloud"
+
+
+class FakeFunctions:
+    """The Serverless Functions API over `httpx.MockTransport`, one namespace at most."""
+
+    def __init__(self) -> None:
+        self.namespaces: list[JSON] = []
+        self.functions: list[JSON] = []
+        self.calls: list[str] = []
+        self.bodies: list[str] = []
+        self.uploads: list[httpx.Request] = []
+        self.status = "ready"
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:  # noqa: PLR0911
+        if request.url.host == "upload.example":
+            self.uploads.append(request)
+            return httpx.Response(200)
+        path, method = request.url.path.removeprefix(FUNCTIONS), request.method
+        self.calls.append(f"{method} {path}")
+        body = cast("JSON", json.loads(request.content or b"{}"))
+        self.bodies.append(request.content.decode())
+        if path == "/namespaces":
+            if method == "GET":
+                return httpx.Response(200, json={"namespaces": self.namespaces})
+            self.namespaces.append({**body, "id": "n1", "status": "ready"})
+            return httpx.Response(200, json=self.namespaces[-1])
+        if path == "/namespaces/n1":
+            return httpx.Response(200, json=self.namespaces[0])
+        if path == "/functions":
+            if method == "GET":
+                return httpx.Response(200, json={"functions": self.functions})
+            self.functions.append({**body, "id": "f1", "domain_name": DOMAIN, "status": "created"})
+            return httpx.Response(200, json=self.functions[-1])
+        if path == "/functions/f1/upload-url":
+            assert request.url.params["content_length"] == str(len(wake_zip()))
+            return httpx.Response(200, json={"url": "https://upload.example/x", "headers": {}})
+        if path == "/functions/f1/deploy":
+            self.functions[0]["status"] = self.status
+            return httpx.Response(200, json=self.functions[0])
+        if method == "PATCH":
+            self.functions[0].update(body)
+            return httpx.Response(200, json=self.functions[0])
+        if method == "DELETE":
+            self.functions.clear()
+            return httpx.Response(200, json={})
+        return httpx.Response(200, json=self.functions[0])
+
+
+def functions_api(settings: Settings, fake: FakeFunctions) -> FunctionsApi:
+    return FunctionsApi(settings, httpx.Client(transport=httpx.MockTransport(fake)))
+
+
+def deploying(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, link: WakeLink
+) -> tuple[Demo, DemoMachine, FakeFunctions]:
+    fake, clock = FakeApi(), Clock()
+    demo, machine = made(settings, fake, clock)
+    demo.power_off(machine)
+    monkeypatch.setattr(wake_jobs, "wait_site", lambda *_: 1.0)
+    return (
+        replace(demo, wake_link=lambda _: link, sleep=lambda _: None),
+        seen(fake),
+        FakeFunctions(),
+    )
+
+
+def no_bucket(_: Settings) -> None:
+    pass
+
+
+def test_the_function_is_made_small_at_rest_and_one_at_a_time(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demo, machine, fake = deploying(settings, monkeypatch, FakeWake())
+    url = deploy_wake(demo, machine, functions_api(settings, fake), bucket=no_bucket)
+    assert url == f"https://{DOMAIN}"
+    assert read_state(demo.state_path).wake_url == url
+    made_one = fake.functions[0]
+    assert made_one["name"] == "miroir-wake"
+    assert made_one["handler"] == "wake_server.handle"
+    assert made_one["min_scale"] == 0
+    assert made_one["max_scale"] == 1
+    assert made_one["memory_limit"] == 128
+    assert made_one["timeout"] == "30s"
+    assert made_one["privacy"] == "public"
+    assert made_one["http_option"] == "redirected"
+    assert made_one["environment_variables"] == {
+        "WAKE_SERVER_ID": "s1",
+        "WAKE_ZONE": "fr-par-2",
+        "WAKE_SITE_URL": "https://51-15-1-2.sslip.io",
+        "WAKE_TYPE": "L4-1-24G",
+        "WAKE_REGION": "fr-par",
+        "WAKE_BUCKET": "miroir-wake",
+    }
+
+
+def test_secrets_go_in_the_functions_secret_variables_only(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    demo, machine, fake = deploying(settings, monkeypatch, FakeWake())
+    deploy_wake(demo, machine, functions_api(settings, fake), bucket=no_bucket)
+    made_one = fake.functions[0]
+    assert {
+        s["key"]: s["value"]
+        for s in cast("list[dict[str, str]]", made_one["secret_environment_variables"])
+    } == {
+        "WAKE_PASSWORD": PASSWORD,
+        "WAKE_ACCESS_KEY": "SCWTESTACCESS",
+        "WAKE_SECRET_KEY": "test-secret",
+    }
+    assert PASSWORD not in json.dumps(made_one["environment_variables"])
+    assert "test-secret" not in json.dumps(made_one["environment_variables"])
+    assert PASSWORD not in caplog.text
+    assert "test-secret" not in caplog.text
+    assert "X-Auth-Token" not in fake.uploads[0].headers
+
+
+def test_the_function_runs_what_the_zip_holds(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demo, machine, fake = deploying(settings, monkeypatch, FakeWake())
+    deploy_wake(demo, machine, functions_api(settings, fake), bucket=no_bucket)
+    assert fake.uploads[0].content == wake_zip()
+    assert fake.uploads[0].headers["Content-Type"] == "application/octet-stream"
+    with zipfile.ZipFile(io.BytesIO(wake_zip())) as archive:
+        assert archive.namelist() == ["wake_server.py"]
+        assert b"def handle(event" in archive.read("wake_server.py")
+
+
+def test_the_budget_is_there_before_the_function_can_answer(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = FakeWake()
+    demo, machine, fake = deploying(settings, monkeypatch, link)
+
+    original = link.send_budget
+
+    def sent(budget: Budget) -> None:
+        assert fake.calls == []
+        original(budget)
+
+    link.send_budget = sent
+    deploy_wake(demo, machine, functions_api(settings, fake), bucket=no_bucket)
+    budget = link.budgets[-1]
+    assert budget.spent_eur == pytest.approx(demo.ledger.total_eur())
+    assert budget.cap_eur == settings.scw_budget_eur
+    assert budget.session_hours == 8.0
+    assert budget.eur_per_hour == DEMO_OFFER.eur_per_hour
+
+
+def test_deploying_again_refreshes_the_same_function(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demo, machine, fake = deploying(settings, monkeypatch, FakeWake())
+    api = functions_api(settings, fake)
+    first = deploy_wake(demo, machine, api, bucket=no_bucket)
+    assert deploy_wake(demo, machine, api, bucket=no_bucket) == first
+    assert len(fake.functions) == 1
+    assert len(fake.namespaces) == 1
+    assert len(fake.uploads) == 2
+    assert fake.calls.count("POST /functions") == 1
+    assert fake.calls.count("PATCH /functions/f1") == 1
+    assert fake.calls.count("POST /functions/f1/deploy") == 2
+    assert fake.functions[0]["redeploy"] is False
+
+
+def test_a_deployment_is_refused_past_the_cap(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demo, machine, fake = deploying(settings, monkeypatch, FakeWake())
+    MachineLedger(settings.scaleway_dir / "spend.jsonl").record_cost(
+        "earlier", "fr-par-2", "L40S", minutes=1, cost=46.0, purpose="embed"
+    )
+    with pytest.raises(RuntimeError, match="Scaleway cap"):
+        deploy_wake(demo, machine, functions_api(settings, fake), bucket=no_bucket)
+    assert fake.calls == []
+
+
+def test_a_failed_deployment_says_why(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    demo, machine, fake = deploying(settings, monkeypatch, FakeWake())
+    fake.status = "error"
+    with pytest.raises(RuntimeError, match="the wake function failed"):
+        deploy_wake(demo, machine, functions_api(settings, fake), bucket=no_bucket)
+
+
+def test_removing_the_function_leaves_the_mac_free_of_it(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = FakeWake()
+    demo, machine, fake = deploying(settings, monkeypatch, link)
+    api = functions_api(settings, fake)
+    deploy_wake(demo, machine, api, bucket=no_bucket)
+    remove_wake(demo, machine, api)
+    assert fake.functions == []
+    assert read_state(demo.state_path).wake_url is None
+    remove_wake(demo, machine, api)  # nothing left: no error
+
+
+def test_a_session_from_the_page_keeps_the_function_until_it_is_billed(
+    settings: Settings,
+) -> None:
+    fake, clock = FakeApi(), Clock()
+    link = FakeWake()
+    demo = with_wake(settings, fake, clock, link)
+    link.journal = [Session(clock.now - 5, "L4-1-24G")]
+    fake.by_id["s1"]["state"] = "running"
+    functions = FakeFunctions()
+    with pytest.raises(RuntimeError, match="still on"):
+        remove_wake(demo, seen(fake), functions_api(settings, functions))
+    assert read_state(demo.state_path).wake_url == WAKE_URL
+
+
+def test_the_function_stays_when_its_journal_cannot_be_read(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    link = FakeWake()
+    demo = with_wake(settings, fake, clock, link)
+    link.reachable = False
+    with pytest.raises(RuntimeError, match="cannot be checked"):
+        remove_wake(demo, seen(fake), functions_api(settings, FakeFunctions()))
+    assert read_state(demo.state_path).wake_url == WAKE_URL
+
+
+def test_demo_wake_prints_the_address(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    demo, machine, _ = deploying(settings, monkeypatch, FakeWake())
+    monkeypatch.setattr(cli_demo, "_need_demo", lambda: (demo, machine))
+    monkeypatch.setattr(wake_jobs, "deploy_wake", lambda *_: f"https://{DOMAIN}")
+    done = CliRunner().invoke(cli_demo.app, ["wake"])
+    assert done.exit_code == 0, done.output
+    assert f"wake page at https://{DOMAIN}" in done.output
+
+
+def test_demo_destroy_takes_the_function_with_it(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demo, machine, fake = deploying(settings, monkeypatch, FakeWake())
+    api = functions_api(settings, fake)
+    deploy_wake(demo, machine, api, bucket=no_bucket)
+    monkeypatch.setattr(cli_demo, "_need_demo", lambda: (demo, machine))
+    monkeypatch.setattr(wake_jobs, "FunctionsApi", lambda _: api)
+    done = CliRunner().invoke(cli_demo.app, ["destroy", "--yes"])
+    assert done.exit_code == 0, done.output
+    assert fake.functions == []
+    assert not demo.state_path.exists()
+
+
+def test_removing_the_old_machine_pays_its_time_and_frees_its_address(
+    settings: Settings,
+) -> None:
+    fake, clock = FakeApi(), Clock()
+    demo = with_old_machine(settings, fake, clock)
+    fake.reserved.append({"id": "ip2", "address": "151.115.1.2", "tags": [], "server": None})
+    clock.now += 10 * HOUR
+    old = remove_wake_machine(demo, seen(fake))
+    assert old.server_id == "w1"
+    assert "w1" not in fake.by_id
+    assert [ip["id"] for ip in fake.reserved] == ["ip1"]
+    line = next(line for line in ledger(settings) if line["purpose"] == "wake machine")
+    assert line["cost_eur"] == pytest.approx(10 * wake_eur_per_hour("STARDUST1-S"), abs=1e-3)
+    state = read_state(demo.state_path)
+    assert (state.wake_type, state.wake_paid_until) == (None, None)
+    demo.settle(seen(fake))  # no longer billed, and no warning that it went missing
+    assert len([line for line in ledger(settings) if line["purpose"] == "wake machine"]) == 1
+
+
+def test_removing_an_old_machine_that_is_not_there_says_so(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    demo, machine = made(settings, fake, clock)
+    with pytest.raises(RuntimeError, match="no old wake machine"):
+        remove_wake_machine(demo, machine)
+
+
+def test_demo_wake_machine_remove_asks_first(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, clock = FakeApi(), Clock()
+    demo = with_old_machine(settings, fake, clock)
+    monkeypatch.setattr(cli_demo, "_need_demo", lambda: (demo, seen(fake)))
+    done = CliRunner().invoke(cli_demo.app, ["wake-machine-remove"], input="n\n")
+    assert done.exit_code == 1
+    assert "w1" in fake.by_id
+    done = CliRunner().invoke(cli_demo.app, ["wake-machine-remove", "--yes"])
+    assert done.exit_code == 0, done.output
+    assert "w1" not in fake.by_id
 
 
 def test_demo_destroy_refuses_while_the_old_wake_machine_exists(
