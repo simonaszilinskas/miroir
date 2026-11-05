@@ -57,7 +57,17 @@ logger = logging.getLogger(__name__)
 #: Libraries a machine without a GPU needs for the jobs here (no model): pinned as in the
 #: job image.
 CPU_LIBRARY_NAMES = frozenset(
-    {"httpx", "pillow", "numpy", "pydantic", "pydantic-settings", "pyarrow", "typer", "boto3"}
+    {
+        "httpx",
+        "pillow",
+        "numpy",
+        "pydantic",
+        "pydantic-settings",
+        "pyarrow",
+        "typer",
+        "boto3",
+        "faiss-cpu",
+    }
 )
 VENV = "/opt/venv"
 SETUP_TIMEOUT_S = 20 * 60

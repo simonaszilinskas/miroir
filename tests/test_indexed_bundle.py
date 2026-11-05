@@ -8,8 +8,24 @@ import numpy as np
 import pytest
 
 from miroir.web import vector_index as vi
-from miroir.web.engine import Engine, Projection, SearchRequest, final_a3, load_indexed_parts
-from miroir.web.store import read_disk_exact, read_exact, write_a7_scan, write_exact
+from miroir.web.bundle import add_form
+from miroir.web.crops import COORDS_FILE, CropRule, write_rule
+from miroir.web.engine import (
+    A3_FILE,
+    A7_FILE,
+    Engine,
+    Projection,
+    SearchRequest,
+    final_a3,
+    load_indexed_parts,
+)
+from miroir.web.store import (
+    read_a7_scan,
+    read_disk_exact,
+    read_exact,
+    write_a7_scan,
+    write_exact,
+)
 from miroir.web.toolsearch import SearchKind, ToolFilters, ToolQuery, ToolSearch
 from tests import web_helpers as h
 
@@ -115,3 +131,31 @@ def test_tool_search_with_a_hard_filter_keeps_megaloc_scores(tmp_path: Path) -> 
 def test_tool_search_needs_no_scope_in_the_old_form(tmp_path: Path) -> None:
     _, old = _built(tmp_path)
     assert ToolSearch(old).scope(ToolQuery(SearchKind.IMAGE, image=h.photo(10))) is None
+
+
+def _small_bundle(folder: Path) -> np.ndarray:
+    matrix = h.unit_rows(60, 8, seed=2)
+    np.save(folder / A7_FILE, matrix.astype(np.float16))
+    np.save(folder / A3_FILE, matrix.astype(np.float16))
+    return matrix
+
+
+def test_add_form_needs_no_crops_and_answers_as_the_scan_does(tmp_path: Path) -> None:
+    matrix = _small_bundle(tmp_path)
+    form = add_form(tmp_path, threads=1, a3_code="Flat", shortlist=4)
+    assert form == vi.BundleForm(images_nprobe=1, crops_nprobe=0, shortlist=4, crops=0)
+    index = vi.read_index(tmp_path / vi.A3_INDEX_FILE)
+    assert vi.search_rows(index, matrix[11], 1, 1)[0] == 11
+    assert read_a7_scan(tmp_path).a7(matrix[11]).argmax() == 11
+
+
+def test_add_form_indexes_the_short_crops(tmp_path: Path) -> None:
+    _small_bundle(tmp_path)
+    coords = (h.unit_rows(90, 8, seed=3) * 127).astype(np.int8)
+    np.save(tmp_path / COORDS_FILE, coords)
+    write_rule(tmp_path, CropRule())
+    form = add_form(tmp_path, threads=1, a3_code="Flat", crops_code="Flat")
+    assert form.crops == 90
+    index = vi.read_index(tmp_path / vi.CROPS_INDEX_FILE)
+    query = (coords[5] / np.linalg.norm(coords[5])).astype(np.float32)
+    assert vi.search_rows(index, query, 1, 1)[0] == 5

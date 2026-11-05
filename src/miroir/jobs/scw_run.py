@@ -76,6 +76,7 @@ WORKER_LIBRARIES = (
     "starlette==1.7.0",
     "uvicorn==0.54.0",
     "mcp==2.3.0",
+    "faiss-cpu==1.15.1",
 )
 SSH_TIMEOUT_S = 10 * 60
 BUILD_TIMEOUT_S = 40 * 60

@@ -37,7 +37,7 @@ def built() -> tuple[np.ndarray, object]:
 
 def test_lists_follow_the_size_of_what_is_indexed() -> None:
     assert lists_for(19_400_000, CROPS_PER_LIST) == 8192
-    assert lists_for(35_000_000, CROPS_PER_LIST) == 16384
+    assert lists_for(34_600_000, CROPS_PER_LIST) == 16384
     assert lists_for(2_257_225, IMAGES_PER_LIST) == 8192
     assert lists_for(4_400_000, IMAGES_PER_LIST) == 16384
 

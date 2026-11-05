@@ -350,20 +350,33 @@ def scw_crop_embed_run(
     run_crop_embed(get_settings(), name=name, first=first, last=last, reverse=reverse)
 
 
-@app.command("cpu-speed-run", hidden=True)
-def scw_cpu_speed_run() -> None:
-    """Time the models on this machine's CPU. Runs on a Scaleway machine, never the Mac."""
-    from miroir.remote.cpu_speed import run_cpu_speed  # noqa: PLC0415 (machine only)
+@app.command("cpu-forms-run", hidden=True)
+def scw_cpu_forms_run(
+    index: Annotated[str, typer.Option(help="Bundle to make ready.")],
+    work: Annotated[Path, typer.Option(help="Scratch folder on the machine.")],
+) -> None:
+    """Build `<index>-cpu` on a CPU machine, never the Mac: it needs 20 GB of memory."""
+    from miroir.index.cpu_forms import build_forms  # noqa: PLC0415
 
-    run_cpu_speed(get_settings())
+    typer.echo(build_forms(get_settings(), index, work).line())
 
 
-@app.command("cpu-speed")
-def scw_cpu_speed() -> None:
-    """How fast MegaLoc and EmbeddingGemma 2 run on a machine without a GPU (about €0.15)."""
-    from miroir.jobs.cpu_speed import run_speed  # noqa: PLC0415
+@app.command("cpu-forms")
+def scw_cpu_forms(
+    index: Annotated[str, typer.Option(help="Bundle to make ready, left as it is.")],
+    max_hours: MaxHours = 3.0,
+) -> None:
+    """Build `<index>-cpu`, which serves without a GPU, on a paid CPU machine (no model)."""
+    from miroir.index.cpu_forms import run_forms  # noqa: PLC0415
+    from miroir.jobs.scaleway import NoMachineError  # noqa: PLC0415
 
-    typer.echo(f"written to {run_speed(get_settings())}")
+    try:
+        done = run_forms(get_settings(), index, max_hours=max_hours)
+    except NoMachineError as err:
+        typer.echo(str(err), err=True)
+        raise typer.Exit(1) from err
+    for status in done:
+        typer.echo(status.line())
 
 
 @app.command("crop-short-slice")

@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -47,6 +47,7 @@ from miroir.web.catalog import (
     read_catalog,
     write_catalog,
 )
+from miroir.web.crops import COORDS_FILE, has_crops
 from miroir.web.engine import A3_FILE, A3_PROJECTION_FILE, A7_FILE
 from miroir.web.levels import LEVELS_FILE
 from miroir.web.measure import GALLERY_CHUNK, IDS_FILE, BundleVectors, SiteBundle, tune_sets
@@ -60,12 +61,30 @@ from miroir.web.routing import (
     write_guess,
     write_routing,
 )
-from miroir.web.store import write_exact
+from miroir.web.store import write_a7_scan, write_exact
 from miroir.web.sure import SURE_FILE
+from miroir.web.vector_index import (
+    A3_CODE,
+    A3_INDEX_FILE,
+    CROPS_CODE,
+    CROPS_INDEX_FILE,
+    CROPS_PER_LIST,
+    IMAGES_PER_LIST,
+    LISTS_READ,
+    BundleForm,
+    build_ivf,
+    factory,
+    lists_for,
+    training_rows,
+    write_index,
+)
+from miroir.web.vector_index import SHORTLIST as FORM_SHORTLIST
 
 logger = logging.getLogger(__name__)
 
 MANIFEST_FILE = "manifest.json"
+#: Rows read at once when an index is filled.
+INDEX_BLOCK = 1 << 17
 REPORT_FILE = "report.json"
 
 Floats = NDArray[np.float32]
@@ -435,6 +454,61 @@ def _train_guess(
 
 
 # --- upload ------------------------------------------------------------------------------------
+
+
+def add_form(
+    folder: Path,
+    *,
+    threads: int,
+    a3_code: str = A3_CODE,
+    crops_code: str = CROPS_CODE,
+    shortlist: int = FORM_SHORTLIST,
+) -> BundleForm:
+    """What a bundle needs to serve without a GPU, beside its `a7.npy`, `a3.npy` and short
+    crops: the int8 scan and both indexes (`miroir.web.vector_index`). No model. `form.json` is
+    the caller's to write, last: a bundle with one is taken as finished."""
+    a7 = np.load(folder / A7_FILE, mmap_mode="r")
+    write_a7_scan(folder, a7)
+    rows = int(a7.shape[0])
+    a3_spec = factory(rows, IMAGES_PER_LIST, a3_code)
+    a3 = np.load(folder / A3_FILE, mmap_mode="r")
+    _index_of(a3, a3_spec, folder / A3_INDEX_FILE, threads)
+    crops = 0
+    crops_nprobe = 0
+    if has_crops(folder):
+        coords = np.load(folder / COORDS_FILE, mmap_mode="r")
+        crops = int(coords.shape[0])
+        spec = factory(crops, CROPS_PER_LIST, crops_code)
+        _index_of(coords, spec, folder / CROPS_INDEX_FILE, threads)
+        crops_nprobe = _nprobe(lists_for(crops, CROPS_PER_LIST))
+    return BundleForm(_nprobe(lists_for(rows, IMAGES_PER_LIST)), crops_nprobe, shortlist, crops)
+
+
+def _nprobe(lists: int) -> int:
+    return max(lists // LISTS_READ, 1)
+
+
+def _index_of(matrix: NDArray[np.generic], spec: str, path: Path, threads: int) -> None:
+    """The index of unit rows of a memory-mapped matrix, read block by block."""
+
+    def blocks() -> Iterator[tuple[NDArray[np.int64], Floats]]:
+        for at in range(0, matrix.shape[0], INDEX_BLOCK):
+            stop = min(at + INDEX_BLOCK, matrix.shape[0])
+            ids = np.arange(at, stop, dtype=np.int64)
+            yield ids, _unit_rows(matrix, ids)
+
+    lists = int(spec.split(",", maxsplit=1)[0].removeprefix("IVF"))
+    chosen = training_rows(matrix.shape[0], lists)
+    train = _unit_rows(matrix, chosen)
+    write_index(build_ivf(spec, train, blocks(), threads=threads), path)
+
+
+def _unit_rows(matrix: NDArray[np.generic], rows: NDArray[np.int64]) -> Floats:
+    block = np.empty((len(rows), matrix.shape[1]), dtype=np.float32)
+    for at in range(0, len(rows), INDEX_BLOCK):
+        block[at : at + INDEX_BLOCK] = np.asarray(matrix[rows[at : at + INDEX_BLOCK]], np.float32)
+    norms = np.maximum(np.linalg.norm(block, axis=1, keepdims=True), 1e-12)
+    return (block / norms).astype(np.float32)
 
 
 def bundle_files(folder: Path) -> list[Path]:

@@ -26,10 +26,10 @@ and fusion are unchanged.
 | `crops_whole.json` | each piece's name and first crop row; the whole rows' scales are in |
 | `crops_whole_scale.npy` | float32 (crops,) |
 | `crops.json` | `CropRule` |
-| `crops_whole4/<piece>.npy` | uint8 (crops of the piece, 4,224): the whole vectors in 4 bits |
 
-A bundle with a form (`miroir.web.vector_index`) picks from an index and reads `crops_whole4`,
-half the size of int8 and as good: each row is renormalised as it is read, so it needs no scale.
+A bundle with a form (`miroir.web.vector_index`) picks from an index, and `crops_whole/` holds
+uint8 (crops of the piece, 4,224): the whole vectors in 4 bits, half the size of int8 and as
+good. Each row is renormalised as it is read, so it needs no scale.
 """
 
 from __future__ import annotations
@@ -57,7 +57,6 @@ SCALE_FILE = "crops_scale.npy"
 ROW_FILE = "crops_row_file.npy"
 PROJECTION_FILE = "crops_projection.npz"
 WHOLE_DIR = "crops_whole"
-PACKED_DIR = "crops_whole4"
 WHOLE_INDEX_FILE = "crops_whole.json"
 WHOLE_SCALE_FILE = "crops_whole_scale.npy"
 RULE_FILE = "crops.json"
@@ -278,7 +277,7 @@ def read_whole(directory: Path, packed_total: int | None = None) -> WholeCrops:
     names = tuple(p["piece"] for p in pieces)
     if packed_total is not None:
         none = np.zeros(0, dtype=np.float32)
-        return WholeCrops(directory / PACKED_DIR, starts, names, none, packed_total, PACKED_BITS)
+        return WholeCrops(directory / WHOLE_DIR, starts, names, none, packed_total, PACKED_BITS)
     scale = np.load(directory / WHOLE_SCALE_FILE).astype(np.float32)
     return WholeCrops(directory / WHOLE_DIR, starts, names, scale, len(scale))
 
