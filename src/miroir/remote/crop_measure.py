@@ -150,7 +150,7 @@ def _vectors(s3, bucket, index, *, engine: Engine, query, supplied):
         row = engine.catalog.image_row[query.image_id]
         a7 = unit(engine.gallery.a7_row(row))
         assert engine.exact is not None
-        a3 = unit(np.asarray(engine.exact.rows[row], dtype=np.float32) * engine.exact.scale[row])
+        a3 = unit(engine.exact.row(row))
         photo = s3.get_object(Bucket=bucket, Key=full_key(query.file_id))["Body"].read()
         return a7, a3, chroma_spread(prepare_photo(photo))
     if query.source is QuerySource.SUPPLIED:

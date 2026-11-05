@@ -11,7 +11,7 @@ import io
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
 
@@ -38,7 +38,7 @@ from miroir.web.catalog import (
     display_url,
     read_catalog,
 )
-from miroir.web.crops import CropIndex, CropStore, read_crops
+from miroir.web.crops import CropIndex, CropStore, has_crops, read_crops
 from miroir.web.levels import (
     LEVEL_LABELS,
     LEVELS_FILE,
@@ -62,8 +62,28 @@ from miroir.web.routing import (
     read_routing,
     route,
 )
-from miroir.web.store import EXACT_FILE, ExactStore, read_exact, shortlist_cosines, top_rows
+from miroir.web.store import (
+    A7_SCAN_FILE,
+    EXACT_FILE,
+    A7Scan,
+    DiskExact,
+    ExactVectors,
+    read_a7_scan,
+    read_disk_exact,
+    read_exact,
+    shortlist_cosines,
+    top_rows,
+)
 from miroir.web.sure import SURE_FILE, SureRule, read_sure
+from miroir.web.vector_index import (
+    A3_INDEX_FILE,
+    CROPS_INDEX_FILE,
+    BundleForm,
+    ImageShortlist,
+    IndexedCrops,
+    read_form,
+    read_index,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -212,7 +232,8 @@ class Engine:
         encoders: Encoders,
         gallery: GalleryVectors,
         projection: Projection | None = None,
-        exact: ExactStore | None = None,
+        exact: ExactVectors | None = None,
+        shortlists: ImageShortlist | None = None,
         places: EntityPlaces | None = None,
         sure: SureRule | None = None,
         levels: Levels | None = None,
@@ -228,8 +249,10 @@ class Engine:
         self.gallery = gallery
         self.projection = projection
         self.exact = exact
-        """MegaLoc whole in host memory (`miroir.web.store`): the GPU then holds it reduced,
-        only to shortlist images, and the shortlisted ones are scored exactly from here."""
+        """MegaLoc whole in host memory or on disk (`miroir.web.store`): the GPU or an index
+        then shortlists images, and the shortlisted ones are scored exactly from here."""
+        self.shortlists = shortlists
+        """A bundle with a form: MegaLoc's shortlist comes from an index, with no scan."""
         self.crops = crops
         """Crop vectors (`miroir.web.crops`): a photo of a part finds its whole."""
         self.use_crops = True
@@ -424,16 +447,59 @@ class Engine:
         mask = np.ones(len(self.catalog.images), dtype=bool)
         return self._cosines(prepare_photo(data), mask, {})
 
-    def stored_cosines(self, row: int) -> tuple[Floats, Floats]:
+    def stored_cosines(
+        self, row: int, mask: NDArray[np.bool_] | None = None
+    ) -> tuple[Floats, Floats]:
         """(EmbeddingGemma 2, MegaLoc) cosines of one gallery image's stored vectors with every
         image: a search by a record's own image, with no model run (the conversation page's
-        `more_like`)."""
+        `more_like`). With an index, `mask` (`ToolSearch.scope`) says which images the
+        shortlist may hold."""
         a7 = self.gallery.a7(unit(self.gallery.a7_row(row)))
+        if self.exact is not None and self.shortlists is not None:
+            kept = np.ones(len(a7), dtype=np.bool_) if mask is None else mask
+            full = unit(self.exact.row(row))
+            a7 = np.where(kept, a7, -np.inf).astype(np.float32)
+            a3 = np.where(kept, self.shortlists.listed(self._reduced(full), kept), -np.inf)
+            size = self.shortlists.size
+            return a7, shortlist_cosines(self.exact, full, a7, a3.astype(np.float32), size)
         a3 = self.gallery.a3(unit(self.gallery.a3_row(row)))
         if self.exact is not None:
-            full = unit(np.asarray(self.exact.rows[row], dtype=np.float32) * self.exact.scale[row])
-            a3 = shortlist_cosines(self.exact, full, a7, a3)
+            a3 = shortlist_cosines(self.exact, unit(self.exact.row(row)), a7, a3)
         return a7.astype(np.float32), a3.astype(np.float32)
+
+    def narrowed(self, cosines: PhotoCosines, mask: NDArray[np.bool_]) -> PhotoCosines:
+        """A photo's cosines kept for the images `mask` leaves. A scan held a cosine for each
+        of them already; an index shortlisted the whole gallery, where few of them may stand,
+        so MegaLoc is shortlisted again among them."""
+        if self.shortlists is None or cosines.a3_query is None:
+            return cosines
+        a7 = np.where(mask, cosines.a7, -np.inf).astype(np.float32)
+        a3 = self._a3_cosines(cosines.a3_query, a7, mask, {})
+        return replace(cosines, a7=a7, a3=a3)
+
+    def _reduced(self, a3_full: Floats) -> Floats:
+        return a3_full if self.projection is None else self.projection.apply(a3_full)
+
+    def _a3_cosines(
+        self,
+        a3_full: Floats,
+        a7: Floats,
+        mask: NDArray[np.bool_],
+        timings: dict[str, float],
+    ) -> Floats:
+        """MegaLoc's score per image: the shortlist's source, then `final_a3`."""
+        reduced = self._reduced(a3_full)
+        tick = time.monotonic()
+        if self.shortlists is None:
+            stored = self.gallery.a3(reduced)
+            size = None
+        else:
+            stored = self.shortlists.listed(reduced, mask)
+            size = self.shortlists.size
+        a3 = np.where(mask, stored, -np.inf).astype(np.float32)
+        timings["vectors_a3"] = _ms(tick)
+        crops = self.crops if self.use_crops else None
+        return final_a3(self.exact, crops, a3_full, a7, a3, mask=mask, timings=timings, size=size)
 
     def _cosines(
         self, jpeg: bytes, mask: NDArray[np.bool_], timings: dict[str, float]
@@ -456,15 +522,19 @@ class Engine:
         vectors."""
         a7_query = unit(a7_query)
         a3_full = unit(a3_query)
-        a3_query = a3_full if self.projection is None else self.projection.apply(a3_full)
         tick = time.monotonic()
         a7 = np.where(mask, self.gallery.a7(a7_query), -np.inf).astype(np.float32)
-        a3 = np.where(mask, self.gallery.a3(a3_query), -np.inf).astype(np.float32)
         timings["vectors_photo"] = _ms(tick)
-        crops = self.crops if self.use_crops else None
-        a3 = final_a3(self.exact, crops, a3_full, a7, a3, mask=mask, timings=timings)
+        a3 = self._a3_cosines(a3_full, a7, mask, timings)
         photo_type, bucket = route(self.routing, self.guess, a7_query, chroma)
-        return PhotoCosines(a7=a7, a3=a3, bucket=bucket, photo_type=photo_type, chroma=chroma)
+        return PhotoCosines(
+            a7=a7,
+            a3=a3,
+            bucket=bucket,
+            photo_type=photo_type,
+            chroma=chroma,
+            a3_query=a3_full,
+        )
 
     def _photo(self, jpeg: bytes, mask: NDArray[np.bool_], timings: dict[str, float]) -> _Photo:
         """`jpeg` is already prepared (`prepare_photo`)."""
@@ -557,6 +627,8 @@ class PhotoCosines:
     bucket: Bucket
     photo_type: PhotoType
     chroma: float
+    a3_query: Floats | None = None
+    """The whole unit MegaLoc query, for `Engine.narrowed`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -608,7 +680,7 @@ class _Words:
 
 
 def final_a3(
-    exact: ExactStore | None,
+    exact: ExactVectors | None,
     crops: CropIndex | None,
     a3_full: Floats,
     a7: Floats,
@@ -695,14 +767,27 @@ def read_projection(directory: Path) -> Projection | None:
         )
 
 
+def load_indexed_parts(
+    directory: Path, form: BundleForm
+) -> tuple[A7Scan, DiskExact, ImageShortlist]:
+    """What a bundle with a form holds in place of the gallery on the GPU."""
+    index = read_index(directory / A3_INDEX_FILE)
+    return (
+        read_a7_scan(directory),
+        read_disk_exact(directory),
+        ImageShortlist(index, form.images_nprobe, form.shortlist),
+    )
+
+
 def load_engine(
     directory: Path,
     encoders: Encoders,
-    gallery: GalleryVectors,
+    gallery: GalleryVectors | None,
     captions: CaptionReader | None = None,
     crop_store: CropStore | None = None,
 ) -> Engine:
-    """An engine over one index bundle; the caller brings the models and the vectors."""
+    """An engine over one index bundle; the caller brings the models and, for a bundle
+    without a form, the vectors."""
     start = time.monotonic()
     catalog = read_catalog(directory / CATALOG_FILE)
     check_bundle(directory, catalog)
@@ -713,6 +798,20 @@ def load_engine(
         catalog.entity_count,
         time.monotonic() - start,
     )
+    form = read_form(directory)
+    shortlists: ImageShortlist | None = None
+    exact: ExactVectors | None
+    packed: int | None = None
+    if form is None:
+        if gallery is None:
+            msg = f"{directory} has no form: the caller must bring the gallery"
+            raise ValueError(msg)
+        exact = read_exact(directory)
+    else:
+        gallery, exact, shortlists = load_indexed_parts(directory, form)
+        if has_crops(directory):
+            crop_store = IndexedCrops(read_index(directory / CROPS_INDEX_FILE), form.crops_nprobe)
+            packed = form.crops
     return Engine(
         catalog=catalog,
         routing=read_routing(directory / ROUTING_FILE),
@@ -720,12 +819,13 @@ def load_engine(
         encoders=encoders,
         gallery=gallery,
         projection=read_projection(directory),
-        exact=read_exact(directory),
+        exact=exact,
+        shortlists=shortlists,
         places=read_places(directory / PLACES_FILE, catalog.entity_ids),
         sure=read_sure(directory / SURE_FILE),
         levels=read_levels(directory / LEVELS_FILE),
         captions=captions,
-        crops=read_crops(directory, crop_store),
+        crops=read_crops(directory, crop_store, packed),
     )
 
 
@@ -739,7 +839,7 @@ def check_bundle(directory: Path, catalog: Catalog) -> None:
 
     count = len(catalog.images)
     problems: list[str] = []
-    for name in (A7_FILE, A3_FILE, EXACT_FILE):
+    for name in (A7_FILE, A7_SCAN_FILE, A3_FILE, EXACT_FILE):
         path = directory / name
         if path.exists():
             rows = np.load(path, mmap_mode="r", allow_pickle=False).shape[0]
