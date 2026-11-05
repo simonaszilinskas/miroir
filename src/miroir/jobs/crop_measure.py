@@ -226,9 +226,17 @@ def fetch_out(settings: Settings, s3: S3Client, index: str) -> Path:
 # --- the machine ---------------------------------------------------------------------------------
 
 
-def measure_launch(settings: Settings, index: str) -> Launch:
-    """`miroir scw crop-measure-run` in the job image on a GPU machine."""
-    from miroir.jobs.scw_bulk import Launch  # noqa: PLC0415
+GPU_PROBE = "nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader && "
+
+
+def container_flags(*, cpu: bool) -> str:
+    return "--shm-size 8g" if cpu else "--gpus all --shm-size 8g"
+
+
+def measure_launch(settings: Settings, index: str, *, cpu: bool = False) -> Launch:
+    """`miroir scw crop-measure-run` in the job image, on a GPU machine or, for a bundle with
+    a form, the machine it would be served on."""
+    from miroir.jobs.scw_bulk import SETUP_TIMEOUT_S, Launch  # noqa: PLC0415
     from miroir.jobs.scw_run import IMAGE_TAG, MOUNTS, REMOTE_ROOT, build_image  # noqa: PLC0415
 
     def start(shell: Shell, machine: Machine) -> None:
@@ -243,14 +251,21 @@ def measure_launch(settings: Settings, index: str) -> Launch:
             )  # fmt: skip
         finally:
             api.close()
-        build_image(shell, settings)
+        if cpu:  # plain Ubuntu: no Docker on it
+            shell.run(
+                "DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 update -qq "
+                "&& DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 "
+                "install -y -qq docker.io > /dev/null",
+                timeout=SETUP_TIMEOUT_S,
+            )
+        build_image(shell, settings, torch_tag="cpu" if cpu else "")
         run = f"docker run -d --env-file {REMOTE_ROOT}/env {MOUNTS} --entrypoint miroir "
         shell.run(
             f"{run} --name watch {IMAGE_TAG} scw watch --server-id {machine.server_id} "
             f"--zone {machine.offer.zone} --deadline {machine.deadline:.0f}"
         )
         shell.run(
-            f"{run} --name measure --gpus all --shm-size 8g {IMAGE_TAG} scw crop-measure-run "
+            f"{run} --name measure {container_flags(cpu=cpu)} {IMAGE_TAG} scw crop-measure-run "
             f"--index {index}"
         )
 
@@ -260,25 +275,29 @@ def measure_launch(settings: Settings, index: str) -> Launch:
         start=start,
         alive="docker ps -q --filter name=^measure$ | wc -l",
         logs="docker logs --tail 40 measure 2>&1",
-        probe="nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader "
-        "&& free -g | sed -n 2p && df -h / | tail -1",
+        probe=("" if cpu else GPU_PROBE) + "free -g | sed -n 2p && df -h / | tail -1",
     )
 
 
-def run_measure(settings: Settings, index: str, *, max_hours: float) -> Path:
-    """T1, T2, T2b, T3, T5, PARTS and VET (tune halves) searched on a GPU machine with the
-    site's code, crops off and on; writes eval/results/R3/SL-<index>.json, returns its path."""
+def run_measure(settings: Settings, index: str, *, max_hours: float, cpu: bool = False) -> Path:
+    """T1, T2, T2b, T3, T5, PARTS and VET (tune halves) searched with the site's code, crops
+    off and on, on a GPU machine or with `cpu` on `SERVE_OFFER`; writes
+    eval/results/R3/SL-<index>.json, returns its path."""
     import json  # noqa: PLC0415
 
     from miroir.config import eval_result_path  # noqa: PLC0415
     from miroir.jobs.crop_embed import crop_offers, in_stock  # noqa: PLC0415
     from miroir.jobs.crop_slice import slice_dir  # noqa: PLC0415
     from miroir.jobs.objects import s3_client  # noqa: PLC0415
-    from miroir.jobs.scaleway import InstanceApi  # noqa: PLC0415
+    from miroir.jobs.scaleway import SERVE_OFFER, InstanceApi  # noqa: PLC0415
     from miroir.jobs.scw_bulk import run_unattended  # noqa: PLC0415
 
     s3 = s3_client(settings)
-    ids = (slice_dir(settings) / "ids.txt").read_text(encoding="utf-8").split()
+    if cpu:  # a bundle of its own: its rows may not be `pop-all`'s
+        body = s3.get_object(Bucket=bucket_name(settings, Bucket.INDEX), Key=f"{index}/ids.txt")
+        ids = body["Body"].read().decode().split()
+    else:
+        ids = (slice_dir(settings) / "ids.txt").read_text(encoding="utf-8").split()
     spec = prepare(settings, s3, index, ids)
     logger.info("%d queries (%d without vectors left out)", len(spec.queries), len(spec.skipped))
     api = InstanceApi(settings)
@@ -286,8 +305,10 @@ def run_measure(settings: Settings, index: str, *, max_hours: float) -> Path:
         offers = [o for o in in_stock(api, crop_offers()) if o.commercial_type != "RENDER-S"]
     finally:
         api.close()
+    if cpu:
+        offers = [SERVE_OFFER]
     run_unattended(
-        settings, measure_launch(settings, index), offers=offers, max_hours=max_hours,
+        settings, measure_launch(settings, index, cpu=cpu), offers=offers, max_hours=max_hours,
         purpose="crop measure",
     )  # fmt: skip
     out = read_out(fetch_out(settings, s3, index).read_bytes())

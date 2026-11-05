@@ -152,6 +152,15 @@ def eval_crop_short() -> None:
     typer.echo(f"written to {measure_slice(get_settings())}")
 
 
+@app.command("cpu-index")
+def eval_cpu_index() -> None:
+    """Search indexes on a sample of `pop-all`, then every crop's short vector: no model, no
+    machine; about 90 minutes and 12 GB of disk. Scores in eval/results/R3/SL-cpu-index.json."""
+    from miroir.eval.cpu_index import run_trial  # noqa: PLC0415
+
+    typer.echo(f"written to {run_trial(get_settings())}")
+
+
 @app.command("compare")
 def eval_compare(
     a: Annotated[Path, typer.Argument(help="Result file of run a.")],

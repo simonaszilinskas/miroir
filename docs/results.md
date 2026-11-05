@@ -892,6 +892,75 @@ What the runs show:
 - Nothing else gets worse beyond a query or two. T3 gains 3 points (its queries are crops of room photos), T2 hit@1 and T5 a point or two; T2's hit@10 loses 0.6 (3 of 516 queries). T1 (archive prints, ranked by EmbeddingGemma 2 alone) does not move: crops are MegaLoc only.
 - Rescoring 5,000 crops does as well as 20,000 and takes a quarter of the time: the bundle keeps 5,000.
 
+## A site without a GPU (2026-11-05)
+
+Question: can the site run on a CPU machine with little memory, a photo search under 20 s, at today's 2.26M images and 19.4M crops, and at about 4.4M images and 39M crops after the ministry's export? `uv run miroir eval cpu-index`; scores in `eval/results/R3/SL-cpu-index.json`. No model ran and no paid machine started: quality, index sizes and index times are measured, photo search times and model memory are estimates.
+
+**Answer.** Yes, on a POP2-8C-32G (8 CPUs, 32 GB, €0.29 an hour). Keep EmbeddingGemma 2 (A7) as a full scan in int8; put MegaLoc's (A3) 1,024-axis shortlist and the crops' 128 axes in FAISS IVF-PQ indexes, each search reading an eighth of the lists; score the shortlists from whole vectors on disk. Every set stays within a point of today's hit@10 on the sample. Estimated photo search: 6–7 s at today's size, about 10 s at 4.4M images. 16 GB is too tight even today.
+
+Method.
+
+- **Sample.** 200,380 rows of `pop-all` (8.9%), seeded: every image of every entity a tune query needs, then runs of 400 neighbouring rows, read from the bucket by range. No whole file came down. Each arm goes through the site's own `engine.final_a3` and `ranking.rank_photo`; "exact" is today's search on the same sample, crops on. The sample is easier than all of POP, so only the gaps with exact mean anything, not the levels.
+- **Scale.** Shortlists shrink with the sample: 10,000 images of POP are 885 here. A row of the table names its size on all of POP. Lists scale the same way: 1,024 lists here, a search reading 128, match 8,192 lists reading 1,024.
+- **Off-list images.** An index gives no cosine for them, so they take the lowest exact cosine of the shortlist, and 1% of the rows are always scored, so min-max scaling keeps its low end. Without those rows the figures hardly moved, so they can go.
+- **Crops at full scale.** All 19.4M short vectors are on the Mac, so both crop indexes were built on all of them and checked on 462 queries against the exact pick.
+- **Whole crops at fewer bits.** Worked out from the int8 rows the search reads, each row renormalised.
+
+Hit@10; T1 stays 70.3 and VET 3 of 3 in every row below:
+
+| Search (sizes on all of POP) | Index memory, 2.26M / 4.4M | PARTS | T2 | T2b | T3 | T5 |
+|---|---|---|---|---|---|---|
+| Exact, today | 8.1 GB + 2.5 GB crops, on GPU | 78.9 | 74.0 | 95.5 | 88.9 | 63.1 |
+| Crops off | | 68.3 (hit@1 55.6, was 67.8) | 71.7 | 94.8 | 85.9 | 62.9 |
+| **A7 scan, A3 1,024 axes PQ128, crops PQ32, 10,000** | **2.9 / 5.7 GB** | **78.9** | **73.3** | **94.8** | **88.9** | **63.3** |
+| A7 scan, A3 256 axes scanned, crops PQ32, 4,000 | 3.1 / 6.1 GB | 78.9 | 73.1 | 94.8 | 87.9 | 63.3 |
+| All three by index, PQ96, A3 1,024 axes, 10,000 | 1.4 / 2.8 GB | 76.1 | 72.9 | 95.2 | 88.9 | 63.5 |
+| All three by index, 256 axes, 2,000, reading a 32nd of the lists | 1.2 / 2.5 GB | 77.2 | 72.1 | 94.5 | 84.8 | 63.7 |
+
+T8c has no right answer. No first card passed its route's cut-off on the sample, in any arm, so T8c shows nothing here; all of POP must check it. H4 is not measured: the agent has never been run on the test sets (see H4 above). It searches with the same cosines, but its filtered searches on an index are untested.
+
+What the runs show:
+
+- **A7 must stay a scan.** A7 by index loses PARTS 2.2 points at any shortlist size, and a longer list does not help. An object's score mixes both models, so an answer far down A7's list still needs its cosine. Words need A7 over every image too, with filters, so an A7 index would change more code for 1.7–3.3 GB.
+- **Crops need a wider search, not more bytes.** Reading a 32nd of the lists loses T3's crop gain (85.9); reading an eighth equals the exact pick to one query on PARTS, T2 and T3. Over all 19.4M crops, an eighth of the lists keeps an answer's crop in 98.6% of 432 queries, at 9 ms a query on the Mac. Plain recall of the exact pick stops near 70%, but the crops it misses do not change the ranking.
+- **PQ16 keeps crops nearly as well** (77.2 on PARTS, 72.3 on T2 at a 32nd of the lists) for 0.47 GB against 0.78 GB; it was not tried at an eighth. PQ32 stays: the gap is 0.6 GB at 39M.
+- **A3's short lists cost T2 under a point.** MegaLoc spreads its detail over many axes, as "Storage for all of POP" found.
+- **Rescoring 1,000 crops instead of 5,000** moves hit@10 by about a point at most, T2b hit@1 by 0.6. 10,000 gain nothing.
+- **Whole crops at 4 bits lose nothing** (PARTS 76.1, T2 72.3, T3 87.9 against 76.1, 71.9, 86.9 in the same arm). 2 bits fail (PARTS 68.3: crops lose their effect). 1 bit holds hit@10 but PARTS hit@1 falls 4.4 points.
+- **Neither model can go.** A7 alone: T2 49.0, T5 45.9. MegaLoc alone: T1 44.2, T2b 92.4, and a search needs A7 to route and for words. MegaLoc can be skipped on a photo routed to A7 alone, which saves time, not memory.
+
+FAISS: MIT licence (`faiss-cpu` 1.15.1), fine beside this repository's Licence Ouverte. `IO_FLAG_MMAP` loaded the crop index in 0.2 s.
+
+Build (measured on the Mac, 6 threads, peak 2.4 GB): IVF8192,PQ32 over 19.4M crops, 35 s of training on 262,144 rows and 260 s of adding, 0.78 GB. An estimate for 34.6M at 16,384 lists: 15 minutes, on any CPU machine, no GPU.
+
+Memory, GB. Sizes of indexes and vectors follow from measured bytes per row; site tables are traced Python allocations on 200,000 rows, scaled up, plus 20%, and doubled for 4.4M (less if the new links join existing records); models are estimates from their weights. All of this is an estimate until a real machine runs it:
+
+| Item | 2.26M, 19.4M | 4.4M, 39M |
+|---|---|---|
+| Catalog, BM25, filters | 5.5 | 10.7 |
+| EmbeddingGemma 2, float32 (744M numbers) | 3.0 | 3.0 |
+| MegaLoc, float32 (229M numbers) | 0.9 | 0.9 |
+| Outline detector (Grounding DINO tiny) | 0.7 | 0.7 |
+| PyTorch and working memory of the models | 1.5 | 1.5 |
+| A7 in int8 | 1.7 | 3.4 |
+| A3 index, 162 bytes a row | 0.4 | 0.7 |
+| Crop index, 40 bytes a row | 0.8 | 1.6 |
+| Scales and tables | 0.1 | 0.2 |
+| Searches under way | 1.0 | 1.5 |
+| **Total** | **15** | **24** |
+
+The site tables, not the vectors, are the largest item. 16 GB leaves nothing at today's size and cannot hold 4.4M, so the machine is 32 GB. Moving the catalog to disk would be needed for 16 GB, and saves €0.08 an hour.
+
+A photo search on 8 CPUs at 4.4M, an estimate: models 4.5–6 s (the whole search took 3.9–4.1 s on 12 CPUs, gallery scans included), A7 scan 1.6 s (the CPU picked 2.5 GB of int8 crops in 1.2 s), index searches under 0.2 s, 22,000 whole vectors read from disk 2–3 s (20,000 took 1.2–2.1 s on 5,000 IOPS), ranking 0.5 s. About 10 s. At today's size, 6–7 s. Searches at once will queue: not measured.
+
+Disk and money. Whole crops in int8 take 330 GB at 39M (€31 a month on block storage); in 4 bits, 165 GB (€16). So the 200 GB volume holds them, and the disks stay as today: €28.47 a month, €32.12 with the address. The bucket alone would cost €5 a month, but from the Mac 1,000 reads took 3–32 s and 5,000 took 65 s, with no steady rate; from inside Paris is not measured, so the block volume stays. The machine: €0.29 an hour, €212 a month always on, €51 at 8 hours on 22 days. Against €0.79 for an L4.
+
+Embedding on a CPU was not measured: the short run planned for it was dropped, since the estimate below settles the choice. An L4 costs €1.15 per million crops at 190 a second (€1.21 in the real run). A POP2-8C-32G would need 70 crops a second to match. From the 3.9 s search above, expect 2–4 a second, or €20–40 per million: an estimate, 15–35 times the L4. At that rate the 19.6M new crops cost over €400, so crops stay on a GPU and only the search moves to the CPU.
+
+What a real machine must prove (POP2-8C-32G, about 2 hours, €0.60): memory after load and at peak, photo search time alone and at four at once, disk reads, and that FAISS and PyTorch run side by side. `uv run miroir scw crop-measure --index <bundle>-cpu --cpu` measures these. T8c and the card levels on all of POP stay to do.
+
+Decision (2026-11-05): GPU to embed, CPU to serve. A bundle stays as it is, and `uv run miroir scw cpu-forms --index <bundle>` builds `<bundle>-cpu` beside it on a CPU machine (`miroir.index.cpu_forms`): lists sized for about 34.6M crops give 16,384 lists, reading 2,048 per search. The site reads the form from the bundle (`form.json`), so old bundles are served as before.
+
 ## Summary of all runs
 
 <!-- summary:start (generated by `miroir eval summary`; do not edit) -->

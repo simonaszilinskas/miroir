@@ -235,6 +235,9 @@ class ToolSearch:
             msg = "an image search needs a photo"
             raise ValueError(msg)
         cosines, mount = self._cosines(query.image, query.vectors)
+        scope = self.scope(query)
+        if scope is not None:
+            cosines = self.engine.narrowed(cosines, scope)
         w = cosines.bucket.a7_weight if query.a7_weight is None else query.a7_weight
         w = min(max(w, 0.0), 1.0)
         catalog = self.engine.catalog
@@ -280,7 +283,7 @@ class ToolSearch:
             msg = "a search by a record's image needs a known entity"
             raise ValueError(msg)
         row = self.start_row(entity, query.image_id)
-        a7, a3 = self.engine.stored_cosines(row)
+        a7, a3 = self.engine.stored_cosines(row, self.scope(query))
         a7, a3 = self._shown(a7, query), self._shown(a3, query)
         w = 0.5 if query.a7_weight is None else min(max(query.a7_weight, 0.0), 1.0)
         signals = [
@@ -358,6 +361,26 @@ class ToolSearch:
         out = np.zeros(len(self.engine.catalog.images), dtype=bool)
         out[[rows[i] for i in query.exclude_images if i in rows]] = True
         return out
+
+    def scope(self, query: ToolQuery) -> Bools | None:
+        """The images a search may answer with, when MegaLoc's shortlist comes from an index
+        and something narrows them: hard filters and images taken out. Soft filters only
+        favour, and a scan holds every cosine anyway: None then."""
+        engine = self.engine
+        filters = query.filters
+        hidden = self._hidden(query)
+        if engine.shortlists is None or (hidden is None and not filters.hard):
+            return None
+        keep = np.ones(len(engine.catalog.images), dtype=bool)
+        if filters.hard:
+            entities = self.mask(filters)
+            if filters.near is not None and engine.places is not None:
+                position = Position(filters.near.latitude, filters.near.longitude)
+                entities = entities & engine.places.near(position, filters.near.km)
+            keep &= entities[engine.catalog.image_entity]
+        if hidden is not None:
+            keep &= ~hidden
+        return None if keep.all() else keep
 
     def _shown(self, per_image: Floats, query: ToolQuery) -> Floats:
         """`per_image` with the images `query` takes out at -inf."""

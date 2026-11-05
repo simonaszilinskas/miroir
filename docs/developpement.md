@@ -186,6 +186,8 @@ nohup caffeinate -ims uv run miroir scw crop-embed \
 # range from its other end
 uv run miroir scw crop-bundle                 # pop-all-crops in the index bucket (no model)
 uv run miroir scw crop-measure                # tune sets, crops off and on, on a GPU machine
+uv run miroir scw cpu-forms --index <bundle>  # <bundle>-cpu, served without a GPU (no model)
+uv run miroir scw crop-measure --index <bundle>-cpu --cpu  # the same on the serving machine
 ```
 
 - `crop-embed` cuts each stored file into 3×3 windows and embeds them with MegaLoc in

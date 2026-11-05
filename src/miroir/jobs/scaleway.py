@@ -82,6 +82,8 @@ class Offer:
 
 #: Tried in order until one starts. L4 (24 GB) holds every model the jobs use. The catalogue
 #: bills both by the minute: €0.013125 (L4) and €0.024498 (L40S).
+#: The machine a bundle with a form is served on (`miroir.web.vector_index`), price rounded up.
+SERVE_OFFER = Offer("fr-par-2", "POP2-8C-32G", 0.30, CPU_IMAGE_LABEL)
 OFFERS = (
     Offer("fr-par-2", "L4-1-24G", 0.79),
     Offer("pl-waw-2", "L4-1-24G", 0.79),

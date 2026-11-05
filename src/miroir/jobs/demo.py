@@ -55,6 +55,7 @@ from miroir.jobs.scaleway import (
     DEMO_TAG,
     IMAGE_LABEL,
     POLL_S,
+    SERVE_OFFER,
     TAG,
     WAKE_TAG,
     InstanceApi,
@@ -92,7 +93,11 @@ DEMO_OFFERS = (
     Offer("fr-par-2", "L40S-1-48G", 1.47, IMAGE_LABEL, root_gb=100),
     Offer("fr-par-2", "POP2-HM-12C-96G", 0.62, IMAGE_LABEL, root_gb=100),
     Offer("fr-par-2", "POP2-HM-16C-128G", 0.83, IMAGE_LABEL, root_gb=100),
+    Offer("fr-par-2", SERVE_OFFER.commercial_type, SERVE_OFFER.eur_per_hour, IMAGE_LABEL, 100),
 )
+#: Holds only a bundle with a form, so `up` takes it only with `--type`: an older bundle needs
+#: 55 GB of memory.
+ASKED_ONLY = (SERVE_OFFER.commercial_type,)
 #: Commercial types with a GPU (the rest run the site on the CPU).
 GPU_TYPES = ("L4-", "L40S-", "H100-")
 
@@ -594,7 +599,9 @@ class Demo:
         offers = [
             o
             for o in DEMO_OFFERS
-            if (allow_cpu or has_gpu(o.commercial_type)) and only in {None, o.commercial_type}
+            if (allow_cpu or has_gpu(o.commercial_type))
+            and only in {None, o.commercial_type}
+            and (only is not None or o.commercial_type not in ASKED_ONLY)
         ]
         if not offers:
             msg = f"{only} is not one of {', '.join(o.commercial_type for o in DEMO_OFFERS)}"

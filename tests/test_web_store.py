@@ -18,9 +18,12 @@ from miroir.web.engine import A3_FILE, A7_FILE, SearchRequest, check_bundle, rea
 from miroir.web.store import (
     ExactStore,
     quantize_rows,
+    read_a7_scan,
+    read_disk_exact,
     read_exact,
     shortlist,
     shortlist_cosines,
+    write_a7_scan,
     write_exact,
 )
 from tests import web_helpers as h
@@ -169,3 +172,34 @@ def test_a_right_answer_off_the_shortlist_is_a_miss_not_a_skipped_query() -> Non
     assert first_rank(fused, [2]) == 2
     assert first_rank(fused, [1]) == 4  # past every entity: counts against hit@k
     assert first_rank(fused, []) == 0
+
+
+def _unit(rows: np.ndarray) -> np.ndarray:
+    return (rows / np.linalg.norm(rows, axis=1, keepdims=True)).astype(np.float32)
+
+
+def test_disk_exact_reads_what_the_memory_store_reads(tmp_path: Path) -> None:
+    matrix = _unit(np.random.default_rng(3).normal(size=(50, 16)))
+    write_exact(tmp_path, matrix)
+    held = read_exact(tmp_path)
+    disk = read_disk_exact(tmp_path)
+    assert held is not None
+    query = matrix[7]
+    rows = np.array([40, 3, 7, 11], dtype=np.int64)
+    assert disk.cosines(query, rows) == pytest.approx(held.cosines(query, rows))
+    assert disk.row(7) == pytest.approx(held.row(7))
+
+
+def test_a7_scan_gives_every_cosine_of_the_float_matrix(tmp_path: Path) -> None:
+    matrix = _unit(np.random.default_rng(4).normal(size=(30, 8)))
+    write_a7_scan(tmp_path, matrix)
+    scan = read_a7_scan(tmp_path)
+    query = matrix[2]
+    assert scan.a7(query) == pytest.approx(matrix @ query, abs=0.01)
+    assert scan.a7_row(5) == pytest.approx(matrix[5], abs=0.01)
+
+
+def test_a7_scan_has_no_whole_megaloc_scan(tmp_path: Path) -> None:
+    write_a7_scan(tmp_path, _unit(np.eye(4)))
+    with pytest.raises(NotImplementedError, match="shortlist"):
+        read_a7_scan(tmp_path).a3(np.zeros(4, np.float32))

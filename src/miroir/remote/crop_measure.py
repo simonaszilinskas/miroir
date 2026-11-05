@@ -15,6 +15,7 @@ from __future__ import annotations
 import io
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
@@ -46,6 +47,9 @@ logger = logging.getLogger(__name__)
 
 #: End-to-end searches of each outside photo, crops off and on (the first warms up).
 REPEATS = 4
+#: Searches at once in the last measure, and its key.
+TOGETHER = 4
+TOGETHER_KEY = "four_at_once"
 #: Crops rescored in the cheaper variant (the bundle's rule is the other).
 FEW = 5000
 
@@ -150,7 +154,7 @@ def _vectors(s3, bucket, index, *, engine: Engine, query, supplied):
         row = engine.catalog.image_row[query.image_id]
         a7 = unit(engine.gallery.a7_row(row))
         assert engine.exact is not None
-        a3 = unit(np.asarray(engine.exact.rows[row], dtype=np.float32) * engine.exact.scale[row])
+        a3 = unit(engine.exact.row(row))
         photo = s3.get_object(Bucket=bucket, Key=full_key(query.file_id))["Body"].read()
         return a7, a3, chroma_spread(prepare_photo(photo))
     if query.source is QuerySource.SUPPLIED:
@@ -178,4 +182,17 @@ def _photo_searches(s3, bucket, index, engine: Engine, spec) -> dict[str, tuple[
                 response = engine.search(SearchRequest(image=photo))
                 if repeat:
                     out["on" if crops else "off"].append(response.timings_ms["total"])
+    if photos:
+        out[TOGETHER_KEY] = _together(engine, photos[0])
     return {k: tuple(v) for k, v in out.items()}
+
+
+def _together(engine: Engine, photo: bytes) -> list[float]:
+    """Each of `TOGETHER` searches of one photo run at once, as visitors would."""
+    engine.use_crops = True
+
+    def one(_: int) -> float:
+        return engine.search(SearchRequest(image=photo)).timings_ms["total"]
+
+    with ThreadPoolExecutor(TOGETHER) as pool:
+        return list(pool.map(one, range(TOGETHER)))

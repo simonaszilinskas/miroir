@@ -39,6 +39,10 @@ fetch = [
     "httpx>=0.28.1",
     "pillow>=12.3.0",
 ]
+# Search indexes: only the trials that measure them so far (`miroir.eval.cpu_index`).
+index = [
+    "faiss-cpu>=1.15.1",
+]
 scaleway = [
     "boto3>=1.43.123",
 ]
@@ -54,7 +58,7 @@ artifacts = ["src/miroir/web/ui/**"]
 
 [dependency-groups]
 dev = [
-    "miroir[api,fetch,scaleway]",
+    "miroir[api,fetch,index,scaleway]",
     "pyarrow-stubs>=20.0.0.20260819",
     "pyright>=1.1.414",
     "pytest>=9.1.1",

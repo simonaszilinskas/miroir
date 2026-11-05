@@ -483,6 +483,35 @@ def scw_crop_embed_run(
     run_crop_embed(get_settings(), name=name, first=first, last=last, reverse=reverse)
 
 
+@app.command("cpu-forms-run", hidden=True)
+def scw_cpu_forms_run(
+    index: Annotated[str, typer.Option(help="Bundle to make ready.")],
+    work: Annotated[Path, typer.Option(help="Scratch folder on the machine.")],
+) -> None:
+    """Build `<index>-cpu` on a CPU machine, never the Mac: it needs 20 GB of memory."""
+    from miroir.index.cpu_forms import build_forms  # noqa: PLC0415
+
+    typer.echo(build_forms(get_settings(), index, work).line())
+
+
+@app.command("cpu-forms")
+def scw_cpu_forms(
+    index: Annotated[str, typer.Option(help="Bundle to make ready, left as it is.")],
+    max_hours: MaxHours = 3.0,
+) -> None:
+    """Build `<index>-cpu`, which serves without a GPU, on a paid CPU machine (no model)."""
+    from miroir.index.cpu_forms import run_forms  # noqa: PLC0415
+    from miroir.jobs.scaleway import NoMachineError  # noqa: PLC0415
+
+    try:
+        done = run_forms(get_settings(), index, max_hours=max_hours)
+    except NoMachineError as err:
+        typer.echo(str(err), err=True)
+        raise typer.Exit(1) from err
+    for status in done:
+        typer.echo(status.line())
+
+
 @app.command("crop-short-slice")
 def scw_crop_short_slice(
     max_hours: MaxHours = 2.0,
@@ -580,12 +609,14 @@ def scw_crop_measure_run(index: Annotated[str, typer.Option(help="Bundle to meas
 def scw_crop_measure(
     index: Annotated[str, typer.Option(help="Bundle with crops.")] = "pop-all-crops",
     max_hours: MaxHours = 2.0,
+    *,
+    cpu: Annotated[bool, typer.Option("--cpu", help="On the machine that serves a form.")] = False,
 ) -> None:
-    """T1, T2, T2b, T3, T5, PARTS and VET (tune halves) searched on a GPU machine with the
-    site's code, crops off and on; hit rates and times go to eval/results/R3."""
+    """T1, T2, T2b, T3, T5, PARTS and VET (tune halves) searched with the site's code, crops
+    off and on; hit rates and times go to eval/results/R3."""
     from miroir.jobs.crop_measure import run_measure  # noqa: PLC0415
 
-    path = run_measure(get_settings(), index, max_hours=max_hours)
+    path = run_measure(get_settings(), index, max_hours=max_hours, cpu=cpu)
     typer.echo(json.dumps(json.loads(path.read_text())["sets"], indent=1))
     typer.echo(f"written to {path}")
 

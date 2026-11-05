@@ -35,6 +35,7 @@ from miroir.web.archive import CaptionReader
 from miroir.web.crops import has_crops, read_numpy_crops
 from miroir.web.engine import A3_FILE, A7_FILE, Engine, load_engine
 from miroir.web.toolsearch import ToolHits, ToolQuery, ToolSearch
+from miroir.web.vector_index import read_form
 
 logger = logging.getLogger(__name__)
 
@@ -149,8 +150,11 @@ def _crops_fit() -> bool:
 
 
 def load_search(directory: Path, captions: CaptionReader | None = None) -> Engine:
-    """Everything a search container needs, loaded once at start. Without a GPU that has room
-    for them, crops stay in host memory and the CPU scores them."""
+    """Everything a search container needs, loaded once at start. A bundle with a form
+    (`miroir.web.vector_index`) needs no GPU and uses none. Otherwise, without a GPU that has
+    room for them, crops stay in host memory and the CPU scores them."""
+    if read_form(directory) is not None:
+        return load_engine(directory, QueryModels(), None, captions)
     gallery = GpuGallery(directory)
     crops = GpuCrops(directory) if has_crops(directory) and _crops_fit() else None
     return load_engine(directory, QueryModels(), gallery, captions, crops)

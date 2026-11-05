@@ -43,6 +43,7 @@ export type Card = {
   photo_count: number;
   level?: string | null;
   level_label?: string | null;
+  rights?: string | null;
   /** The agent's reason for a pick ("Approfondi"). */
   reason?: string;
 };

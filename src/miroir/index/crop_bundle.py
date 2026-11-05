@@ -51,10 +51,12 @@ FULL_CROPS = "pop-full-crops"
 FULL_CROP_DIMS = 128
 
 
-def copy_bundle(s3: S3Client, bucket: str, source: str, target: str) -> int:
+def copy_bundle(
+    s3: S3Client, bucket: str, source: str, target: str, *, leave: Sequence[str] = ()
+) -> int:
     """Copy `source/*` to `target/*` inside the bucket (those already there at the same size
     are kept), in parts sized so a 19 GB file stays within Scaleway's 1,000 (`part_bytes`).
-    Returns how many were copied."""
+    Names starting with one of `leave` stay behind. Returns how many were copied."""
     from boto3.s3.transfer import TransferConfig  # noqa: PLC0415 (the scaleway extra)
 
     there = {s.key: s.size for s in listing(s3, bucket, f"{target}/")}
@@ -62,6 +64,7 @@ def copy_bundle(s3: S3Client, bucket: str, source: str, target: str) -> int:
         s
         for s in listing(s3, bucket, f"{source}/")
         if there.get(f"{target}/{s.key.removeprefix(f'{source}/')}") != s.size
+        and not s.key.removeprefix(f"{source}/").startswith(tuple(leave))
     ]
 
     def copy(item: Stored) -> None:

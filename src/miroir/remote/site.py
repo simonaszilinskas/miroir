@@ -120,6 +120,7 @@ def serve_site(settings: Settings, *, index: Path, state: Path, port: int) -> No
         chat=None if model is None else chat,
         on_visit=VisitMark(state / LAST_VISIT).touch,
         notice=CPU_NOTICE if service.degraded else None,
+        rights=service.engine.rights,
     )
     if settings.mcp_tokens is not None:
         from miroir.web.mcp import mount_mcp, parse_tokens  # noqa: PLC0415
