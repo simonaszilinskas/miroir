@@ -8,8 +8,9 @@ tries each of `OFFERS` in turn. Every machine carries the `miroir` tag: `leftove
 a crashed Mac left behind in `ZONES`, and `delete_leftovers` removes it. The worker on the
 machine also deletes it at its deadline (`miroir.remote.worker`).
 
-The demo machine (`miroir.jobs.demo`) and the wake machine (`miroir.jobs.wake`) are the two
-exceptions: the first lives on, powered off between demos, and the second stays on. They carry
+The demo machine (`miroir.jobs.demo`) and the old wake machine are the two exceptions: the
+first lives on, powered off between demos, and the second stays on until it is removed
+(`miroir.jobs.wake.remove_wake_machine`). They carry
 the `miroir-demo` and `miroir-wake` tags too; `leftovers` lists them and `delete_leftovers`
 never touches them.
 
@@ -56,7 +57,7 @@ ROOT_GB = 100
 TAG = "miroir"
 #: The demo machine's own tag, beside `TAG`: `delete_leftovers` leaves it alone.
 DEMO_TAG = "miroir-demo"
-#: The wake machine's: kept too, and not the demo machine (`find_demo` reads `DEMO_TAG`).
+#: The old wake machine's: kept too, and not the demo machine (`find_demo` reads `DEMO_TAG`).
 WAKE_TAG = "miroir-wake"
 #: How long a machine may take to reach "running" once powered on.
 BOOT_TIMEOUT_S = 15 * 60

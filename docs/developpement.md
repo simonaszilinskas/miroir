@@ -82,11 +82,12 @@ Paris has none). Each command starts a machine, builds the job image on it from
 with its volume and IP: on success, on error and on Ctrl-C. The machine also deletes itself at
 `--max-hours`, even if the Mac is gone. Every machine carries the `miroir` tag, so
 `miroir scw ps` finds anything left behind and `miroir scw cleanup` deletes it. The
-machines that live on are the website's demo machine and its wake machine (`miroir demo`,
-prototype.md, section Hosting): `scw ps` lists them as `demo` and `wake`, and `scw cleanup`
-leaves them alone.
+machines that live on are the website's demo machine and, until it is removed, the old wake
+machine (`miroir demo`, prototype.md, section Hosting): `scw ps` lists them as `demo` and `wake`,
+and `scw cleanup` leaves them alone. The wake page itself is a Serverless Function, not a
+machine: `miroir demo wake` deploys it, and `make check` tests it with no network.
 
-Three Object Storage buckets hold the files the machines and the website read
+Four Object Storage buckets hold the files the machines and the website read
 (`src/miroir/jobs/objects.py`):
 
 | Bucket | Holds |
@@ -94,6 +95,7 @@ Three Object Storage buckets hold the files the machines and the website read
 | `miroir-weights` | Hugging Face and torch model caches |
 | `miroir-images` | POP images at 512 px |
 | `miroir-index` | The website's index bundles |
+| `miroir-wake` | The wake page's journal and budget (a few kilobytes) |
 
 ```sh
 uv run miroir scw buckets        # create the buckets (once)

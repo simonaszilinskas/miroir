@@ -465,7 +465,7 @@ class Waker:
         return self._on(seen) if seen.state in ON_STATES else Status.UNKNOWN
 
     def status(self) -> Status:
-        """What to show. Every visit asks Scaleway, password or not: only a wake needs it."""
+        """What to show. Every visit asks Scaleway, with or without the password."""
         seen = self._look()
         if seen is None:
             return Status.UNKNOWN

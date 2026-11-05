@@ -127,7 +127,7 @@ WAKE_OFFERS = (
 
 
 def wake_offer_of(commercial_type: str) -> Offer:
-    """The offer of a wake machine's type; an unknown one is priced as the dearest."""
+    """The offer of the old wake machine's type; an unknown one is priced as the dearest."""
     for offer in WAKE_OFFERS:
         if offer.commercial_type == commercial_type:
             return offer
@@ -135,7 +135,7 @@ def wake_offer_of(commercial_type: str) -> Offer:
 
 
 def wake_eur_per_hour(commercial_type: str) -> float:
-    """The wake machine, its disk and its address: billed all the time."""
+    """The old wake machine, its disk and its address: billed all the time."""
     offer = wake_offer_of(commercial_type)
     disk = offer.root_gb * LOCAL_EUR_PER_GB_HOUR
     return offer.eur_per_hour + disk + IP_EUR_PER_HOUR

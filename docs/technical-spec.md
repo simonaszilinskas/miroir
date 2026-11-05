@@ -41,7 +41,7 @@ Everything runs in Docker so the stack can move to the Ministry's cloud unchange
 | Search | OpenSearch with the k-NN plugin (Faiss HNSW) and a hybrid search pipeline | Dropped: exact cosine search over the vectors on the GPU, ranking and BM25 in NumPy (`miroir.web.engine`, `miroir.eval.bm25`) |
 | Website | SvelteKit with Tailwind, phone-first | Dropped: one page, React with the State design system (`@codegouvfr/react-dsfr`, since 2026-11-03; before, plain JavaScript), built from `web-ui/` into `src/miroir/web/ui/` and served by FastAPI |
 | Captions | A vision model through OpenRouter, picked in week 1 on cost and French quality | Dropped for collection images (option B3 never ran). Qwen3-VL 4B on the site's GPU reads archive print captions at search time |
-| Deployment | Docker Compose: `opensearch`, `api`, `web`, `worker`. A GPU machine runs the indexing jobs | Dropped: until 2026-11-03 the site ran on Modal and so did the indexing jobs. Since then jobs run on Scaleway GPU machines that live one command, and the site on one Scaleway machine powered on for demos (prototype.md, section Hosting) |
+| Deployment | Docker Compose: `opensearch`, `api`, `web`, `worker`. A GPU machine runs the indexing jobs | Dropped: until 2026-11-03 the site ran on Modal and so did the indexing jobs. Since then jobs run on Scaleway GPU machines that live one command, and the site on one Scaleway machine powered on for demos, by `miroir demo up` or by a visitor through a Serverless Function that holds the journal and budget in Object Storage (prototype.md, section Hosting) |
 
 ## 3. Data
 
@@ -514,7 +514,7 @@ miroir/
     images/        image helpers (fetch, colour, perceptual hash, finding a print on its card); no local image store
     commons/       Wikimedia Commons photos for T2, T2b, T8c and the F2 gallery
     geo/           positions of records and photos (H2)
-    jobs/          remote model work: OpenRouter and Mistral calls, the GPU runner, Scaleway machines and buckets, the demo machine, spend and privacy checks
+    jobs/          remote model work: OpenRouter and Mistral calls, the GPU runner, Scaleway machines and buckets, the demo machine, the wake page (a Serverless Function), spend and privacy checks
     remote/        model code run only on a Scaleway GPU machine; the one place torch may be imported
     index/         the type guess, PCA test, the pop-all bundle (no OpenSearch)
     eval/          test set builders, scoring, every step's experiment code
