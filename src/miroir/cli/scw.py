@@ -461,12 +461,14 @@ def scw_crop_measure_run(index: Annotated[str, typer.Option(help="Bundle to meas
 def scw_crop_measure(
     index: Annotated[str, typer.Option(help="Bundle with crops.")] = "pop-all-crops",
     max_hours: MaxHours = 2.0,
+    *,
+    cpu: Annotated[bool, typer.Option("--cpu", help="On the machine that serves a form.")] = False,
 ) -> None:
-    """T1, T2, T2b, T3, T5, PARTS and VET (tune halves) searched on a GPU machine with the
-    site's code, crops off and on; hit rates and times go to eval/results/R3."""
+    """T1, T2, T2b, T3, T5, PARTS and VET (tune halves) searched with the site's code, crops
+    off and on; hit rates and times go to eval/results/R3."""
     from miroir.jobs.crop_measure import run_measure  # noqa: PLC0415
 
-    path = run_measure(get_settings(), index, max_hours=max_hours)
+    path = run_measure(get_settings(), index, max_hours=max_hours, cpu=cpu)
     typer.echo(json.dumps(json.loads(path.read_text())["sets"], indent=1))
     typer.echo(f"written to {path}")
 

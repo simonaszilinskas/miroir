@@ -96,6 +96,8 @@ CPU_OFFERS = (
     Offer("fr-par-1", "GP1-M", 0.40, CPU_IMAGE_LABEL),
     Offer("fr-par-2", "POP2-16C-64G", 0.60, CPU_IMAGE_LABEL),
 )
+#: The machine a bundle with a form is served on (`miroir.web.vector_index`), price rounded up.
+SERVE_OFFER = Offer("fr-par-2", "POP2-8C-32G", 0.30, CPU_IMAGE_LABEL)
 MEMORY_OFFERS = (
     Offer("fr-par-2", "POP2-HM-16C-128G", 1.05, CPU_IMAGE_LABEL, 300),
     Offer("fr-par-1", "GP1-L", 0.77, CPU_IMAGE_LABEL, 300),

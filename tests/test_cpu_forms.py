@@ -9,6 +9,8 @@ import pytest
 
 from miroir.index.cpu_forms import LEFT_BEHIND, pack_piece
 from miroir.index.crop_bundle import copy_bundle
+from miroir.jobs.crop_measure import container_flags
+from miroir.jobs.scaleway import SERVE_OFFER
 from miroir.web.crops import unpack_rows
 
 
@@ -51,3 +53,9 @@ def test_the_copy_leaves_what_the_form_does_not_read() -> None:
     bucket = _Bucket([f"b/{n}" for n in names])
     copy_bundle(bucket, "x", "b", "b-cpu", leave=LEFT_BEHIND)  # pyright: ignore[reportArgumentType]
     assert sorted(bucket.copied) == ["b-cpu/catalog.json.gz", "b-cpu/crops_row_file.npy"]
+
+
+def test_the_measure_on_a_cpu_asks_for_no_gpu_and_one_machine() -> None:
+    assert "--gpus" not in container_flags(cpu=True)
+    assert "--gpus all" in container_flags(cpu=False)
+    assert SERVE_OFFER.commercial_type == "POP2-8C-32G"
