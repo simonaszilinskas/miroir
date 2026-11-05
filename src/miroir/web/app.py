@@ -41,6 +41,7 @@ from miroir.caption import MAX_CAPTION
 from miroir.config import POP_ASSET_HOST, POP_IIIF_IMAGE_HOST, WIKIMEDIA_USER_AGENT
 from miroir.images.fetch import to_jpeg
 from miroir.images.upload import UnreadablePhotoError
+from miroir.jobs.wake_server import PASS_PATH, pass_ok
 from miroir.outlines import Outlines
 from miroir.web import auth
 from miroir.web.catalog import (
@@ -251,6 +252,7 @@ class Site:
     search_limit: auth.RateLimit
     detect_limit: auth.RateLimit
     login_limit: auth.RateLimit
+    pass_limit: auth.RateLimit
     call_limit: auth.RateLimit
     conversation_limit: auth.RateLimit
     facet_options: FacetOptions
@@ -314,6 +316,7 @@ def create_app(
         search_limit=auth.RateLimit(auth.SEARCHES_PER_MINUTE),
         detect_limit=auth.RateLimit(auth.SEARCHES_PER_MINUTE),
         login_limit=auth.RateLimit(auth.LOGINS_PER_MINUTE),
+        pass_limit=auth.RateLimit(auth.LOGINS_PER_MINUTE),
         call_limit=auth.RateLimit(auth.CALLS_PER_MINUTE),
         conversation_limit=auth.RateLimit(auth.CONVERSATIONS_PER_DAY, window_s=24 * 3600),
         facet_options=catalog.facet_options(),
@@ -336,8 +339,12 @@ def create_app(
 
     app.add_api_route("/", index, methods=["GET"], include_in_schema=False)
     app.add_api_route("/chat", _chat_page, methods=["GET"], include_in_schema=False)
+    app.add_api_route(PASS_PATH, _enter, methods=["GET"], include_in_schema=False)
     app.mount("/static", StaticFiles(directory=ui_dir, check_dir=False), name="static")
     app.include_router(api)
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, auth.HidePass) for f in access.filters):
+        access.addFilter(auth.HidePass())
     return app
 
 
@@ -404,7 +411,7 @@ async def _headers(
 ) -> Response:
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers.setdefault("Referrer-Policy", "same-origin")
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = CONTENT_POLICY
     if request.url.path.startswith("/api/"):
@@ -419,6 +426,33 @@ async def _chat_page() -> RedirectResponse:
     return RedirectResponse("/", status_code=307)
 
 
+def _set_session(response: Response, site: Site) -> None:
+    response.set_cookie(
+        auth.COOKIE,
+        site.sessions.issue(),
+        max_age=site.sessions.lifetime_s,
+        httponly=True,
+        secure=site.secure_cookies,
+        samesite="lax",
+    )
+
+
+async def _enter(request: Request, site: SiteDep) -> RedirectResponse:
+    """The door from the wake page: a good pass opens a session as the login form does. Any
+    other goes to the login page, with no detail. The redirect takes the pass out of the
+    address bar, and the browser keeps no history entry for this address."""
+    response = RedirectResponse(
+        "/",
+        status_code=303,
+        headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"},
+    )
+    client = request.client.host if request.client else "unknown"
+    token = request.query_params.get("pass")
+    if site.pass_limit.allow(client) and pass_ok(token, site.password, time.time()):
+        _set_session(response, site)
+    return response
+
+
 @api.post("/login")
 async def login(body: LoginBody, request: Request, site: SiteDep) -> JSONResponse:
     # The visitor's address: uvicorn reads it from Caddy's X-Forwarded-For (`remote.site`).
@@ -428,14 +462,7 @@ async def login(body: LoginBody, request: Request, site: SiteDep) -> JSONRespons
     if not auth.password_ok(body.password, site.password):
         raise HTTPException(status_code=401, detail="Mot de passe incorrect.")
     response = JSONResponse({"ok": True})
-    response.set_cookie(
-        auth.COOKIE,
-        site.sessions.issue(),
-        max_age=site.sessions.lifetime_s,
-        httponly=True,
-        secure=site.secure_cookies,
-        samesite="lax",
-    )
+    _set_session(response, site)
     return response
 
 

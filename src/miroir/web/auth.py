@@ -10,6 +10,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import logging
+import re
 import secrets
 import threading
 import time
@@ -39,6 +41,20 @@ def new_password(groups: int = 3, size: int = 4) -> str:
     return "-".join(
         "".join(secrets.choice(_PASSWORD_LETTERS) for _ in range(size)) for _ in range(groups)
     )
+
+
+class HidePass(logging.Filter):
+    """Masks the pass from the wake page in log lines (uvicorn's access log writes the whole
+    address). Caddy writes no access log (`miroir.jobs.demo.caddyfile`)."""
+
+    _query = re.compile(r"([?&]pass=)[^&\s\"]*")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                self._query.sub(r"\1…", a) if isinstance(a, str) else a for a in record.args
+            )
+        return True
 
 
 def password_ok(given: str, expected: str) -> bool:

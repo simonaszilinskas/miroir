@@ -479,6 +479,34 @@ def test_journal_lines_read_back() -> None:
     ]
 
 
+# --- passes and cookies ------------------------------------------------------------------------
+
+
+def test_a_pass_is_good_until_it_expires() -> None:
+    token = wake_server.make_pass(PASSWORD, 1000.0)
+    assert wake_server.pass_ok(token, PASSWORD, 1000.0)
+    assert not wake_server.pass_ok(token, PASSWORD, 1001.0)
+
+
+def test_a_pass_needs_the_right_password() -> None:
+    assert not wake_server.pass_ok(wake_server.make_pass("autre", 1000.0), PASSWORD, 0.0)
+
+
+def test_a_pass_and_a_cookie_cannot_stand_in_for_each_other() -> None:
+    assert not wake_server.pass_ok(wake_server.make_cookie(PASSWORD, 1000.0), PASSWORD, 0.0)
+    assert not wake_server.cookie_ok(wake_server.make_pass(PASSWORD, 1000.0), PASSWORD, 0.0)
+
+
+@pytest.mark.parametrize("token", [None, "", "x", ".", "1.", ".ab", "٣.ab", "1" * 5000 + ".ab"])
+def test_junk_is_no_pass(token: str | None) -> None:
+    assert not wake_server.pass_ok(token, PASSWORD, 0.0)
+
+
+def test_a_changed_expiry_breaks_the_signature() -> None:
+    _, signature = wake_server.make_pass(PASSWORD, 1000.0).split(".")
+    assert not wake_server.pass_ok(f"2000.{signature}", PASSWORD, 0.0)
+
+
 # --- what a new instance knows -----------------------------------------------------------------
 
 

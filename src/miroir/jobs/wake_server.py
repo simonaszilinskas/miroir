@@ -76,6 +76,14 @@ ATTEMPTS_PER_ADDRESS = 5
 ATTEMPTS_ALL = 30
 ATTEMPT_WINDOW_S = 60.0
 MAX_BODY_BYTES = 2048
+#: The site's page for a pass (`miroir.web.app`), how long a pass lasts, and how long the page
+#: remembers the password: as long as a wait may take. Different labels make different keys.
+PASS_PATH = "/entree"  # noqa: S105 (an address)
+PASS_SECONDS = 60.0
+COOKIE_SECONDS = 3600.0
+PASS_LABEL = "wake-pass"  # noqa: S105 (a label, not a secret)
+COOKIE_LABEL = "wake-cookie"
+MAX_EXPIRY_DIGITS = 12
 #: States in which the machine is on, or will be without help.
 ON_STATES = ("running", "starting")
 
@@ -180,6 +188,45 @@ class Target:
     zone: str
     site_url: str
     commercial_type: str
+
+
+# --- the pass from the page to the site ---------------------------------------------------------
+
+
+def _signature(password: str, label: str, expires: str) -> str:
+    key = hmac.new(password.encode(), label.encode(), hashlib.sha256).digest()
+    return hmac.new(key, expires.encode(), hashlib.sha256).hexdigest()
+
+
+def _signed(password: str, label: str, expires: float) -> str:
+    text = str(int(expires))
+    return f"{text}.{_signature(password, label, text)}"
+
+
+def _good(token: str | None, password: str, label: str, now: float) -> bool:
+    expires, _, given = (token or "").partition(".")
+    if not (expires.isascii() and expires.isdigit() and len(expires) <= MAX_EXPIRY_DIGITS):
+        return False
+    expected = _signature(password, label, expires)
+    return hmac.compare_digest(given.encode(), expected.encode()) and int(expires) >= now
+
+
+def make_pass(password: str, expires: float) -> str:
+    """What the page gives the site: both hold the password, so no other secret is needed."""
+    return _signed(password, PASS_LABEL, expires)
+
+
+def pass_ok(token: str | None, password: str, now: float) -> bool:
+    return _good(token, password, PASS_LABEL, now)
+
+
+def make_cookie(password: str, expires: float) -> str:
+    """What the page gives a visitor who gave the password: their proof until the site is up."""
+    return _signed(password, COOKIE_LABEL, expires)
+
+
+def cookie_ok(token: str | None, password: str, now: float) -> bool:
+    return _good(token, password, COOKIE_LABEL, now)
 
 
 # --- Scaleway ---------------------------------------------------------------------------------

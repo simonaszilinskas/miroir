@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import logging
 import time
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
@@ -16,6 +17,7 @@ from PIL import Image as PILImage
 
 from miroir.config import Settings
 from miroir.images import upload
+from miroir.jobs import wake_server
 from miroir.web import app as app_module
 from miroir.web import auth
 from miroir.web.app import create_app
@@ -142,6 +144,105 @@ def test_login_sets_a_session_cookie(client: TestClient) -> None:
     client.post("/api/logout")
     client.cookies.clear()
     assert client.get("/api/me").status_code == 401
+
+
+def a_pass(*, password: str = PASSWORD, ttl: float = 60.0) -> str:
+    return wake_server.make_pass(password, time.time() + ttl)
+
+
+def enter(client: TestClient, token: str):
+    return client.get(wake_server.PASS_PATH, params={"pass": token}, follow_redirects=False)
+
+
+def test_a_pass_from_the_wake_page_opens_a_session_and_leaves_the_address_bar(
+    client: TestClient,
+) -> None:
+    response = enter(client, a_pass())
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert response.headers["cache-control"] == "no-store"
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith(f"{auth.COOKIE}=")
+    assert f"Max-Age={auth.SESSION_SECONDS}" in cookie
+    assert "HttpOnly" in cookie
+    assert "SameSite=lax" in cookie
+    assert client.get("/api/me").json() == {"ok": True}
+
+
+def test_a_session_from_a_pass_is_the_same_as_one_from_the_form(tmp_path: Path) -> None:
+    engine, _ = h.engine(building=False)
+    app = create_app(
+        catalog=engine.catalog,
+        backend=LocalBackend(engine),
+        password=PASSWORD,
+        session_key=b"k" * 32,
+        ui_dir=built_page(tmp_path / "ui"),
+    )
+    cookie = enter(TestClient(app), a_pass()).headers["set-cookie"]
+    assert "Secure" in cookie
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "",
+        "x",
+        "1.2",
+        ".",
+        "9" * 5000,
+        a_pass(ttl=-1.0),
+        a_pass(password="un-autre-mot-de-passe"),
+        a_pass() + "0",
+        a_pass()[:-1],
+        wake_server.make_pass("", 9e9),
+        f"{int(time.time()) + 999}.{a_pass().split('.')[1]}",
+        wake_server.make_cookie(PASSWORD, time.time() + 60),
+    ],
+)
+def test_a_bad_pass_goes_to_the_login_page_and_says_nothing(client: TestClient, token: str) -> None:
+    response = enter(client, token)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"
+    assert "set-cookie" not in response.headers
+    assert response.content == b""
+    assert client.get("/api/me").status_code == 401
+
+
+def test_a_missing_pass_goes_to_the_login_page(client: TestClient) -> None:
+    response = client.get(wake_server.PASS_PATH, follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (303, "/")
+    assert "set-cookie" not in response.headers
+
+
+def test_passes_are_rate_limited_like_logins(client: TestClient) -> None:
+    for _ in range(auth.LOGINS_PER_MINUTE):
+        enter(client, "faux")
+    assert "set-cookie" not in enter(client, a_pass()).headers
+    assert client.post("/api/login", json={"password": "non"}).status_code == 401  # apart
+
+
+def test_the_pass_never_reaches_the_access_log() -> None:
+    path = f"{wake_server.PASS_PATH}?pass=1793880000.abcdef"
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        "",
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        ("1.2.3.4:1", "GET", path, "1.1", 303),
+        None,
+    )
+    assert auth.HidePass().filter(record)
+    assert "abcdef" not in record.getMessage()
+    assert "1793880000" not in record.getMessage()
+    assert wake_server.PASS_PATH in record.getMessage()
+
+
+def test_the_app_installs_the_filter_once(client: TestClient) -> None:
+    del client
+    found = logging.getLogger("uvicorn.access").filters
+    assert len([f for f in found if isinstance(f, auth.HidePass)]) == 1
 
 
 def test_a_tampered_or_expired_token_is_refused() -> None:
