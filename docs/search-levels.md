@@ -76,3 +76,23 @@ Crops kept whole would weigh 163 GB in int8. On the slice, shortened crops (PCA 
 
   It makes, attaches and mounts the volume the first time, then installs `pop-all-crops` (only the crop files come down: the files it shares with `pop-all` are linked on the disk), and `demo up` keeps serving it afterwards. Back to the search without crops: `uv run miroir demo install --index pop-all`. On the L4 the crops add about 2.5 GB of GPU memory to the 19 of 23 GB the site uses; check `uv run miroir demo status` after the first searches. Without a GPU the crops are scored on the CPU (not measured).
 - **Next.** Paused until the ministry's full data export arrives: its new images get vectors and crops in one pass, and the index is rebuilt once. The crop job writes whole pieces of the file ids, and new files fall into pieces already written: that run must redo the pieces that gained files (or start a new job name).
+
+### The ministry's dump (2026-11-05)
+
+The ministry sent POP's database as a mongodump in a zip: Palissy, Mérimée, Joconde, Mémoire, MNR and Autor, with no photos. `enluminures` is not in it. The zip stays read-only and private.
+
+```sh
+uv run miroir records build-dump --dump <zip> --bucket-files <json>   # full-dump/ tables, 9 minutes
+uv run miroir scw dump-lists --stored <ids.txt> --upload              # what is left to fetch, by host
+uv run miroir scw pop-download --shards 0,1,2,3 --of 8 --job dump-pop --list-key lists/dump-pop.parquet --max-hours 3
+uv run miroir scw pop-download --shards 0 --of 1 --workers 8 --rate 4.5 --small --job dump-www2 --list-key lists/dump-www2.parquet --max-hours 6
+uv run miroir scw dump-finish --jobs dump-pop:8,dump-www2:1,dump-extra:1
+```
+
+- **Tables.** The loader streams the zip and keeps only the fields the mappers read, so internal fields cannot reach a table. Every `pop-all` record keeps its ids, text and files: July's and `pop-all`'s vectors stay valid. It gains new files and fresh rights. Joconde now reads `DIFFU` itself. Palissy, Mérimée and Autor take their photos from the `MEMOIRE` list. A record of the dump's bases that the dump lacks stays, closed.
+- **Rights.** Mémoire opens only on an empty `DIFF` or "communication libre". The dump also holds "tous droits réservés" and "reproduction interdite", which the old rule let through. A web link has no rights source, so it closes a Palissy or Mérimée record.
+- **`CONTIENT_IMAGE` is not used.** It says "non" on records whose POP pages show a photo.
+- **One file per photo.** Rows share a file when the path matches whatever the encoding, case or Unicode form, and a `www2` link shares a POP file with the same name. In a sample of 8 pairs, 7 were the same picture and 1 the same photo at another crop.
+- **Failures.** POP's bucket holds a 16 KB "Page inexistante" web page in place of about 21,000 photos, nearly all ARN and ARR. `dump-finish` takes every file that is no photo out of the tables, drops records left with none, and writes `failed-photos.csv`.
+- **Paris Musées.** 371,462 links stay in the tables, without a photo. Their site's terms ban robots and automatic extraction, and the links are 300 px thumbnails, so we wait for an answer from Paris Musées.
+- **Vectors.** Pieces are written once, so the dump's files go to `vectors-dump/`, and `lists/embedded.txt` names what must not be embedded again (`scw pop-embed --dump`).
