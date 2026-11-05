@@ -152,17 +152,16 @@ def make_bucket(settings: Settings) -> None:
 def _ready_namespace(demo: Demo, functions: FunctionsApi) -> str:
     namespace = functions.namespace() or functions.create_namespace()
     namespace_id = str(namespace["id"])
-    return _wait_ready(
-        demo, lambda: functions.get_namespace(namespace_id), "the wake namespace", namespace_id
-    )
+    _wait_ready(demo, lambda: functions.get_namespace(namespace_id), "the wake namespace")
+    return namespace_id
 
 
-def _wait_ready(demo: Demo, read: Callable[[], JSON], what: str, ident: str) -> str:
+def _wait_ready(demo: Demo, read: Callable[[], JSON], what: str) -> None:
     end = time.monotonic() + READY_TIMEOUT_S
     while time.monotonic() < end:
         found = read()
         if found.get("status") == "ready":
-            return ident
+            return
         if found.get("status") == "error":
             msg = f"{what} failed: {found.get('error_message')}"
             raise RuntimeError(msg)
@@ -197,7 +196,7 @@ def deploy_wake(
     write_state(demo.state_path, replace(read_state(demo.state_path), wake_url=url))
     functions.upload(function_id, wake_zip())
     functions.deploy(function_id)
-    _wait_ready(demo, lambda: functions.get_function(function_id), "the wake function", function_id)
+    _wait_ready(demo, lambda: functions.get_function(function_id), "the wake function")
     wait_site(f"{url}/sante", PAGE_TIMEOUT_S)
     return url
 

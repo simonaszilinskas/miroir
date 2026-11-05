@@ -9,8 +9,9 @@ Each rule is checkable. Most are enforced by `make check`; the rest by review.
    the full POP export from public sources. It cannot import `miroir.config`, so rule 5 does not
    bind it: it reads `MIROIR_DATA_DIR` and `MIROIR_EXPORTS_DIR` itself, from the environment or
    `.env`, with the same defaults. `make check` lints, types and tests it like the package.
-   `src/miroir/jobs/wake_server.py` is the other: it runs alone on the wake machine, standard
-   library only, so it imports no `miroir` module, and systemd starts it, not the CLI.
+   `src/miroir/jobs/wake_server.py` is the other: it runs alone as a Serverless Function,
+   standard library only, so it imports no `miroir` module, reads its settings from the
+   function's environment, sets up its own logging, and Scaleway calls it, not the CLI.
 2. Every entry point is a subcommand of the one `miroir` CLI (`src/miroir/cli/`, Typer): one
    module per group, `miroir records build` in `cli/records.py`. A command parses its options,
    calls one library function and prints its result; logic, network calls and report
