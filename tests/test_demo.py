@@ -660,6 +660,19 @@ def test_a_wake_of_a_moment_ago_is_left_alone_while_scaleway_says_stopped(
     assert state.wake_open is not None
 
 
+def test_a_wake_that_never_started_the_machine_is_not_billed(settings: Settings) -> None:
+    # Nobody came back to the page to close it, and Scaleway's last change is before the start.
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    stop_at(fake, clock.now - HOUR)
+    wake.journal = [Session(clock.now, "L4-1-24G")]
+    clock.now += HOUR
+    state = demo.settle(seen(fake))
+    assert wake_lines(settings) == []
+    assert state.wake_open is None
+
+
 def test_several_wake_sessions_while_the_mac_is_away(settings: Settings) -> None:
     fake, clock = FakeApi(), Clock()
     wake = FakeWake()

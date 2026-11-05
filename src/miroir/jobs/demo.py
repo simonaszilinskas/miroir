@@ -465,7 +465,9 @@ class Demo:
                     waking = session.start
                     break
                 stopped = machine.changed if machine.changed is not None else now
-                end = min(max(stopped, session.start), now)
+                if stopped <= session.start:
+                    continue  # it never moved: the power on did not go through
+                end = min(stopped, now)
             offer = offer_of(session.commercial_type)
             self.ledger.record(wake_session_name(session), offer, end - session.start, "demo")
         state = replace(state, wake_open=waking)
