@@ -6,21 +6,32 @@ photo the POP bucket holds under the same name shares that one. Files not in the
 to `lists/<group>.parquet` in `Settings.dump_dir`, `image-files.parquet` holds every row.
 """
 
+# pyright: reportUnknownMemberType=false, reportUnknownVariableType=false
+# pyright: reportUnknownArgumentType=false, reportAttributeAccessIssue=false
+
 from __future__ import annotations
 
+import csv
 import json
 import logging
+import re
 from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 from urllib.parse import unquote, urlsplit
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from miroir.config import POP_ASSET_HOST, Settings
+from miroir.jobs.bulk import failures_key
 from miroir.jobs.objects import Bucket, bucket_name, s3_client
 from miroir.records.dump import file_key
+from miroir.records.model import Record
+from miroir.records.store import RecordsWriter, read_tables, records_from_tables
 
 logger = logging.getLogger(__name__)
 
@@ -54,12 +65,10 @@ def build_lists(  # noqa: PLR0915 (one pass over the rows)
     settings: Settings, held: Path, stored: frozenset[str] | set[str]
 ) -> dict[str, object]:
     """Write the lists and `image-files.parquet`; returns the counts by base and host."""
-    table = pq.read_table(  # pyright: ignore[reportUnknownMemberType]
-        settings.dump_images_parquet, columns=["image_id", "url", "collection"]
-    )
+    table = pq.read_table(settings.dump_images_parquet, columns=["image_id", "url", "collection"])
     ids, urls, collections = (_strings(table, n) for n in ("image_id", "url", "collection"))
     del table
-    old = pq.read_table(held, columns=["image_id", "file_id", "url"])  # pyright: ignore[reportUnknownMemberType]
+    old = pq.read_table(held, columns=["image_id", "file_id", "url"])
     file_of: dict[str, str] = dict(
         zip(_strings(old, "image_id"), _strings(old, "file_id"), strict=True)
     )
@@ -87,8 +96,8 @@ def build_lists(  # noqa: PLR0915 (one pass over the rows)
             by_name.setdefault(_photo_name(url), file_id)
     del by_name, by_key, file_of
     settings.dump_dir.mkdir(parents=True, exist_ok=True)
-    pq.write_table(  # pyright: ignore[reportUnknownMemberType]
-        pa.table({"image_id": ids, "file_id": files, "url": urls, "collection": collections}),  # pyright: ignore[reportUnknownMemberType]
+    pq.write_table(
+        pa.table({"image_id": ids, "file_id": files, "url": urls, "collection": collections}),
         settings.dump_dir / "image-files.parquet",
     )
     done: set[str] = set()
@@ -118,7 +127,7 @@ def build_lists(  # noqa: PLR0915 (one pass over the rows)
         path = folder / f"{name}.parquet"
         path.unlink(missing_ok=True)
         if rows["image_id"]:
-            pq.write_table(pa.table(rows), path)  # pyright: ignore[reportUnknownMemberType]
+            pq.write_table(pa.table(rows), path)
     report: dict[str, object] = {
         "files": len(done),
         "stored": sum(have.values()),
@@ -128,6 +137,80 @@ def build_lists(  # noqa: PLR0915 (one pass over the rows)
         "stored_by_base_and_host": {f"{b} {h}": n for (b, h), n in sorted(have.items())},
     }
     (settings.dump_dir / "lists-report.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    return report
+
+
+#: Why a file is no photo for good: a rerun would get the same. Anything else may be retried.
+FINAL_FAILURES = frozenset({"not_an_image", "unreadable", "missing"})
+_REF_PREFIX = re.compile(r"[A-Za-z]*")
+
+
+def read_failures(settings: Settings, jobs: Sequence[tuple[str, int]]) -> dict[str, str]:
+    """File id to reason, from every shard of `(job, shards)`."""
+    s3 = s3_client(settings)
+    bucket = bucket_name(settings, Bucket.IMAGES)
+    failed: dict[str, str] = {}
+    for job, shards in jobs:
+        for shard in range(shards):
+            body = s3.get_object(Bucket=bucket, Key=failures_key(job, shard))["Body"].read()
+            for line in body.decode().splitlines():
+                row = json.loads(line)
+                failed[str(row["image_id"])] = str(row["reason"])
+    return failed
+
+
+def remove_failed(settings: Settings, failed: Mapping[str, str]) -> dict[str, object]:
+    """Take the rows of files that are no photo out of the tables, and list them in
+    `failed-photos.csv`. Records keep their other photos; one with none left goes. Ids stay."""
+    final = {f: why for f, why in failed.items() if why in FINAL_FAILURES}
+    paths = settings.dump_records_parquet, settings.dump_images_parquet
+    records, images = read_tables(*paths)
+    files_path = settings.dump_dir / "image-files.parquet"
+    files = pq.read_table(files_path)
+    broken = pc.is_in(files.column("file_id"), value_set=pa.array(sorted(final), pa.string()))
+    gone = images.filter(broken)
+    refs = sorted(set(_strings(gone, "ref")))
+    touched = pa.array(refs, pa.string())
+    by_prefix: Counter[str] = Counter()
+    reasons: Counter[str] = Counter()
+    with (settings.dump_dir / "failed-photos.csv").open("w", encoding="utf-8", newline="") as out:
+        writer = csv.writer(out)
+        writer.writerow(["ref", "collection", "reason", "url"])
+        file_of = dict(zip(_strings(files, "image_id"), _strings(files, "file_id"), strict=True))
+        for row in gone.select(["image_id", "ref", "collection", "url"]).to_pylist():
+            why = final[file_of[str(row["image_id"])]]
+            writer.writerow([row["ref"], row["collection"], why, row["url"]])
+            match = _REF_PREFIX.match(str(row["ref"]))
+            by_prefix[match.group(0) if match else ""] += 1
+            reasons[why] += 1
+    in_touched = pc.is_in(records.column("ref"), value_set=touched)
+    rows_touched = pc.is_in(images.column("ref"), value_set=touched)
+    before = records_from_tables(records.filter(in_touched), images.filter(rows_touched))
+    dropped = set(_strings(gone, "image_id"))
+    kept: list[Record] = []
+    for record in before:
+        left = [i for i in record.images if i.image_id not in dropped]
+        if not left:
+            continue
+        if not any(i.is_cover for i in left):
+            left[0] = replace(left[0], is_cover=True)
+        kept.append(replace(record, images=tuple(left)))
+    with RecordsWriter(*paths) as out_tables:
+        out_tables.write_tables(
+            records.filter(pc.invert(in_touched)),
+            images.filter(pc.invert(rows_touched)),
+        )
+        out_tables.write(kept)
+    pq.write_table(files.filter(pc.invert(broken)), files_path)
+    report: dict[str, object] = {
+        "rows_removed": gone.num_rows,
+        "records_removed": len(before) - len(kept),
+        "by_reason": dict(reasons.most_common()),
+        "by_prefix": dict(by_prefix.most_common()),
+    }
+    (settings.dump_dir / "failed-report.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     return report

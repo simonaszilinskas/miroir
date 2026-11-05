@@ -11,10 +11,10 @@ import pyarrow.parquet as pq
 import pytest
 
 from miroir.config import POP_ASSET_HOST, Settings
-from miroir.jobs.dump_lists import build_lists, host_group
+from miroir.jobs.dump_lists import build_lists, host_group, remove_failed
 from miroir.jobs.pop_download import Downloader, Item, Pacer, Throttle
 from miroir.records.model import Collection, Record
-from miroir.records.store import write_records
+from miroir.records.store import read_records, write_records
 from tests.helpers import FIXTURE_EXPORTS
 from tests.test_dump import old_record
 
@@ -109,3 +109,62 @@ def test_lists_hold_each_missing_photo_once(settings: Settings, tmp_path: Path) 
         files["file_id"][files["image_id"].index(same_as_stored.images[0].image_id)]
         == image.image_id
     )
+
+
+def test_a_web_page_stored_as_a_photo_fails_and_is_not_kept() -> None:
+    page = b'<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01">\n<title>Page inexistante</title>'
+
+    def answer(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=page, headers={"content-type": "image/jpeg"})
+
+    url = f"{POP_ASSET_HOST}/memoire/ARN1/arn1_p.jpg"
+    # No bucket client: storing anything would fail with an attribute error, not "not_an_image".
+    outcome = _downloader(httpx.MockTransport(answer)).one(Item("a", url, "memoire"))
+    assert outcome.reason == "not_an_image"
+
+
+def _two_photo_tables(settings: Settings, held: Path) -> tuple[Record, Record, Record]:
+    broken = old_record("ARN1", Collection.MEMOIRE, "memoire/ARN1/arn1_p.jpg")
+    kept = old_record("AP1", Collection.MEMOIRE, "memoire/AP1/ap1_p.jpg")
+    both = replace(
+        old_record("PM1", Collection.PALISSY, "memoire/ARN1/arn1_p.jpg"),
+        images=(
+            old_record("PM1", Collection.PALISSY, "memoire/ARN1/arn1_p.jpg").images[0],
+            replace(
+                old_record("PM1", Collection.PALISSY, "memoire/AP1/ap1_p.jpg").images[0],
+                position=1,
+                is_cover=False,
+            ),
+        ),
+    )
+    write_records([broken, kept, both], settings.dump_records_parquet, settings.dump_images_parquet)
+    pq.write_table(pa.table({"image_id": [], "file_id": [], "url": []}, schema=_HELD), held)
+    return broken, kept, both
+
+
+_HELD = pa.schema([("image_id", pa.string()), ("file_id", pa.string()), ("url", pa.string())])
+
+
+def test_files_that_cannot_be_photos_leave_the_tables_and_are_listed(
+    settings: Settings, tmp_path: Path
+) -> None:
+    held = tmp_path / "image-files.parquet"
+    broken, kept, both = _two_photo_tables(settings, held)
+    build_lists(settings, held, set())
+    file_id = broken.images[0].image_id
+
+    report = remove_failed(settings, {file_id: "not_an_image", "other": "connection"})
+
+    found = {
+        r.ref: r for r in read_records(settings.dump_records_parquet, settings.dump_images_parquet)
+    }
+    assert set(found) == {"AP1", "PM1"}  # a record with no photo left goes
+    assert found["AP1"] == kept
+    assert [i.ref for i in found["PM1"].images] == ["PM1"]
+    assert found["PM1"].images[0].image_id == both.images[1].image_id
+    assert found["PM1"].cover.image_id == both.images[1].image_id
+    listed = (settings.dump_dir / "failed-photos.csv").read_text(encoding="utf-8")
+    assert "ARN1,memoire,not_an_image" in listed
+    assert report["rows_removed"] == 2
+    assert report["records_removed"] == 1
+    assert report["by_prefix"] == {"ARN": 1, "PM": 1}

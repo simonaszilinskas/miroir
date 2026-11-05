@@ -245,6 +245,18 @@ def scw_dump_lists(
             typer.echo(f"sent {key}")
 
 
+@app.command("dump-finish")
+def scw_dump_finish(
+    jobs: Annotated[str, typer.Option(help="job:shards of each run, e.g. dump-pop:8,dump-www2:1.")],
+) -> None:
+    """Take files that are no photo out of the dump tables, and list them for the ministry."""
+    from miroir.jobs.dump_lists import read_failures, remove_failed  # noqa: PLC0415
+
+    settings = get_settings()
+    pairs = [(job, int(n)) for job, n in (item.split(":") for item in jobs.split(","))]
+    typer.echo(json.dumps(remove_failed(settings, read_failures(settings, pairs)), indent=2))
+
+
 @app.command("embed", hidden=True)
 def scw_embed(
     first: Annotated[int, typer.Option()],
