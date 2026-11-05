@@ -21,11 +21,15 @@ the float16 search (docs/results.md, "Storage for all of POP", measured with -in
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 from numpy.typing import NDArray
+
+from miroir.parallel import bounded_map
 
 logger = logging.getLogger(__name__)
 
@@ -34,10 +38,18 @@ Ints = NDArray[np.int64]
 
 EXACT_FILE = "a3_exact.npy"
 EXACT_SCALE_FILE = "a3_exact_scale.npy"
+#: EmbeddingGemma 2 in int8 with one scale per row, scanned on a machine without a GPU.
+A7_SCAN_FILE = "a7_int8.npy"
+A7_SCAN_SCALE_FILE = "a7_int8_scale.npy"
 #: Images each model puts on the shortlist (so at most twice this many are scored exactly).
 SHORTLIST = 2000
 #: Rows quantised at once.
 BLOCK_ROWS = 8192
+#: Rows of a scan turned to float32 at once, and scans of them side by side.
+SCAN_ROWS = 1 << 18
+SCAN_WORKERS = 8
+#: Reads of whole vectors at once: a network disk serves many at a time.
+DISK_READERS = 64
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +63,106 @@ class ExactStore:
         """Cosine of a unit query with the given rows."""
         block = np.asarray(self.rows[rows], dtype=np.float32)
         return (block @ query) * self.scale[rows]
+
+    def row(self, row: int) -> Floats:
+        """One stored vector."""
+        return np.asarray(self.rows[row], dtype=np.float32) * self.scale[row]
+
+
+class ExactVectors(Protocol):
+    """Whole MegaLoc vectors, in memory (`ExactStore`) or on disk (`DiskExact`)."""
+
+    def cosines(self, query: Floats, rows: Ints) -> Floats: ...
+
+    def row(self, row: int) -> Floats: ...
+
+
+@dataclass(frozen=True, slots=True)
+class DiskExact:
+    """The int8 store left on disk: only the rows a search scores are read, `DISK_READERS`
+    reads at once. 37 GB at 4.4M images stays out of memory, for about 2 s a search."""
+
+    path: Path
+    offset: int
+    width: int
+    scale: Floats
+
+    def _read(self, rows: Ints) -> NDArray[np.int8]:
+        out = np.empty((len(rows), self.width), dtype=np.int8)
+        fd = os.open(self.path, os.O_RDONLY)
+
+        def read(places: Ints) -> None:
+            for at in places.tolist():
+                data = os.pread(fd, self.width, self.offset + int(rows[at]) * self.width)
+                out[at] = np.frombuffer(data, dtype=np.int8)
+
+        shares = np.array_split(np.arange(len(rows)), DISK_READERS)
+        try:
+            list(bounded_map(read, shares, workers=DISK_READERS))
+        finally:
+            os.close(fd)
+        return out
+
+    def cosines(self, query: Floats, rows: Ints) -> Floats:
+        block = self._read(rows).astype(np.float32)
+        return (block @ query) * self.scale[rows]
+
+    def row(self, row: int) -> Floats:
+        one = np.asarray([row], dtype=np.int64)
+        return self._read(one)[0].astype(np.float32) * self.scale[row]
+
+
+@dataclass(frozen=True, slots=True)
+class A7Scan:
+    """EmbeddingGemma 2 in int8 in memory, every row met at each search, as the ranking needs:
+    an index would give no cosine to an answer far down the list (results.md, "A site without
+    a GPU"). Word searches read it too."""
+
+    rows: NDArray[np.int8]
+    scale: Floats
+
+    def a7(self, query: Floats) -> Floats:
+        out = np.empty(len(self.rows), dtype=np.float32)
+
+        def scan(start: int) -> None:
+            stop = min(start + SCAN_ROWS, len(self.rows))
+            block = np.asarray(self.rows[start:stop], dtype=np.float32)
+            out[start:stop] = (block @ query) * self.scale[start:stop]
+
+        list(bounded_map(scan, range(0, len(self.rows), SCAN_ROWS), workers=SCAN_WORKERS))
+        return out
+
+    def a7_row(self, row: int) -> Floats:
+        return np.asarray(self.rows[row], dtype=np.float32) * self.scale[row]
+
+    def a3(self, query: Floats) -> Floats:
+        msg = "a bundle of this form has MegaLoc's shortlist in an index, with no scan"
+        raise NotImplementedError(msg)
+
+    def a3_row(self, row: int) -> Floats:
+        msg = "a bundle of this form has MegaLoc's shortlist in an index, with no rows"
+        raise NotImplementedError(msg)
+
+
+def write_a7_scan(directory: Path, matrix: NDArray[np.floating]) -> None:
+    """The int8 rows, block by block into a file: `matrix` may be memory-mapped."""
+    rows = np.lib.format.open_memmap(
+        directory / A7_SCAN_FILE, mode="w+", dtype=np.int8, shape=matrix.shape
+    )
+    scale = np.empty(matrix.shape[0], dtype=np.float32)
+    for start in range(0, matrix.shape[0], BLOCK_ROWS):
+        block, steps = quantize_rows(matrix[start : start + BLOCK_ROWS])
+        rows[start : start + len(block)] = block
+        scale[start : start + len(block)] = steps
+    rows.flush()
+    np.save(directory / A7_SCAN_SCALE_FILE, scale, allow_pickle=False)
+
+
+def read_a7_scan(directory: Path) -> A7Scan:
+    return A7Scan(
+        rows=np.load(directory / A7_SCAN_FILE, allow_pickle=False),
+        scale=np.load(directory / A7_SCAN_SCALE_FILE, allow_pickle=False),
+    )
 
 
 def quantize_rows(
@@ -91,6 +203,25 @@ def read_exact(directory: Path, *, mmap: bool = False) -> ExactStore | None:
     return ExactStore(rows=rows, scale=np.asarray(scale, dtype=np.float32))
 
 
+def read_disk_exact(directory: Path) -> DiskExact:
+    """The bundle's int8 store, read row by row from disk."""
+    path = directory / EXACT_FILE
+    with path.open("rb") as head:
+        version = np.lib.format.read_magic(head)
+        read = (
+            np.lib.format.read_array_header_1_0
+            if version == (1, 0)
+            else np.lib.format.read_array_header_2_0
+        )
+        shape, _, dtype = read(head)
+        offset = head.tell()
+    if dtype != np.int8:
+        msg = f"{path}: int8 rows expected, got {dtype}"
+        raise ValueError(msg)
+    scale = np.load(directory / EXACT_SCALE_FILE, allow_pickle=False).astype(np.float32)
+    return DiskExact(path, offset, int(shape[1]), scale)
+
+
 def top_rows(scores: Floats, size: int) -> Ints:
     """The `size` best finite rows, in no order."""
     alive = np.flatnonzero(np.isfinite(scores))
@@ -114,7 +245,7 @@ def shortlist(
 
 
 def shortlist_cosines(
-    store: ExactStore,
+    store: ExactVectors,
     query: Floats,
     a7: Floats,
     reduced: Floats,
