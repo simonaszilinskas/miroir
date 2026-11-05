@@ -159,6 +159,17 @@ INDEXES: dict[str, IndexSpec] = {
         a3_shortlist_dims=1024,
         entity_records=True,
     ),
+    # `pop-all` with what the ministry's dump adds (`miroir.index.pop_all.POP_FULL`).
+    "pop-full": IndexSpec(
+        name="pop-full",
+        a7_run="A7-embeddinggemma-2-512-pop-full",
+        a3_run="A3-megaloc-322-pop-full",
+        a7_query_run="A7-embeddinggemma-2-512-T2-T2b-T8c-tune-queries",
+        a3_query_run="A3-megaloc-322-T2-T2b-T8c-tune-queries",
+        saved_guess="guess-A7-embeddinggemma-2-512-full.npz",
+        a3_shortlist_dims=1024,
+        entity_records=True,
+    ),
 }
 
 

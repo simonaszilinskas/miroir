@@ -46,6 +46,9 @@ logger = logging.getLogger(__name__)
 
 SOURCE = "pop-all"
 NAME = "pop-all-crops"
+FULL_CROPS = "pop-full-crops"
+#: PCA axes per crop to pick crops with, as `pop-all-crops` (`miroir scw crop-bundle`).
+FULL_CROP_DIMS = 128
 
 
 def copy_bundle(s3: S3Client, bucket: str, source: str, target: str) -> int:
@@ -182,32 +185,93 @@ def build_crop_bundle(settings: Settings, *, dims: int, rule: CropRule) -> dict[
     """Build `NAME` in the index bucket: `SOURCE` copied there, plus the crop files made from
     the crop run's pieces (downloaded to the Scaleway folder first). Returns the crop files'
     facts. No model."""
+    from miroir.jobs.crop_embed import FULL_NAME  # noqa: PLC0415
+    from miroir.jobs.crop_slice import IMAGE_FILES, slice_dir  # noqa: PLC0415
+
+    ids = (slice_dir(settings) / "ids.txt").read_text(encoding="utf-8").split()
+    return _crop_bundle(
+        settings,
+        source=SOURCE,
+        name=NAME,
+        jobs=(FULL_NAME,),
+        ids=ids,
+        files=settings.scaleway_dir / IMAGE_FILES,
+        dims=dims,
+        rule=rule,
+    )
+
+
+def full_rule(settings: Settings) -> CropRule:
+    """The rule `pop-all-crops` serves with: `pop-full-crops` keeps it."""
+    import tempfile  # noqa: PLC0415
+
+    from miroir.jobs.objects import Bucket, bucket_name, s3_client  # noqa: PLC0415
+    from miroir.web.crops import read_rule  # noqa: PLC0415
+
+    with tempfile.TemporaryDirectory() as tmp:
+        s3_client(settings).download_file(
+            bucket_name(settings, Bucket.INDEX), f"{NAME}/{RULE_FILE}", f"{tmp}/{RULE_FILE}"
+        )
+        return read_rule(Path(tmp))
+
+
+def build_full_crops(settings: Settings) -> dict[str, int]:
+    """`pop-full-crops`, on the machine that built `pop-full`: the Mac has no room for the
+    coordinates. Uses the two crop runs' pieces with the rule of `pop-all-crops`."""
+    from miroir.index.pop_all import IMAGE_FILES, POP_FULL  # noqa: PLC0415
+    from miroir.jobs.crop_embed import DUMP_NAME, FULL_NAME  # noqa: PLC0415
+
+    ids = (settings.web_index_dir(POP_FULL.name) / "ids.txt").read_text(encoding="utf-8").split()
+    return _crop_bundle(
+        settings,
+        source=POP_FULL.name,
+        name=FULL_CROPS,
+        jobs=(FULL_NAME, DUMP_NAME),
+        ids=ids,
+        files=settings.data_root / IMAGE_FILES,
+        dims=FULL_CROP_DIMS,
+        rule=full_rule(settings),
+    )
+
+
+def _crop_bundle(
+    settings: Settings,
+    *,
+    source: str,
+    name: str,
+    jobs: Sequence[str],
+    ids: Sequence[str],
+    files: Path,
+    dims: int,
+    rule: CropRule,
+) -> dict[str, int]:
     import pyarrow.parquet as pq  # noqa: PLC0415
 
-    from miroir.jobs.crop_embed import FULL_NAME, crops_dir, fetch_job  # noqa: PLC0415
-    from miroir.jobs.crop_slice import IMAGE_FILES, slice_dir  # noqa: PLC0415
+    from miroir.jobs.crop_embed import crops_dir, fetch_job  # noqa: PLC0415
     from miroir.jobs.objects import Bucket, bucket_name, s3_client, upload_files  # noqa: PLC0415
 
     s3 = s3_client(settings)
     index = bucket_name(settings, Bucket.INDEX)
-    fetch_job(settings, s3, FULL_NAME)
-    folder = crops_dir(settings, FULL_NAME)
-    ids = (slice_dir(settings) / "ids.txt").read_text(encoding="utf-8").split()
-    table = pq.read_table(settings.scaleway_dir / IMAGE_FILES, columns=["image_id", "file_id"])  # pyright: ignore[reportUnknownMemberType]
+    pieces: list[Path] = []
+    for job in jobs:
+        fetch_job(settings, s3, job)
+        pieces += piece_paths(crops_dir(settings, job))
+    table = pq.read_table(files, columns=["image_id", "file_id"])  # pyright: ignore[reportUnknownMemberType]
     columns = table.to_pydict()
     file_of = dict(zip(columns["image_id"], columns["file_id"], strict=True))
-    out = settings.scaleway_dir / NAME / NAME
+    out = settings.scaleway_dir / name / name
     facts = write_crop_files(
-        piece_paths(folder),
+        pieces,
         out,
         index_ids=ids,
         file_of=file_of,
-        projection=folder / "projection.npz",
+        projection=crops_dir(settings, jobs[0]) / "projection.npz",
         dims=dims,
         rule=rule,
     )
-    copied = copy_bundle(s3, index, SOURCE, NAME)
-    copy_whole(s3, bucket_name(settings, Bucket.IMAGES), FULL_NAME, index, NAME)
+    copied = copy_bundle(s3, index, source, name)
+    for job in jobs:
+        copy_whole(s3, bucket_name(settings, Bucket.IMAGES), job, index, name)
     upload_files(s3, index, out.parent, crop_file_paths(out))
-    logger.info("%s: %d file(s) of %s copied, crop files sent", NAME, copied, SOURCE)
+    logger.info("%s: %d file(s) of %s copied, crop files sent", name, copied, source)
     return facts

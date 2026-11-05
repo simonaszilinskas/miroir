@@ -54,6 +54,8 @@ if TYPE_CHECKING:
 
     from types_boto3_s3 import S3Client
 
+    from miroir.index.pop_all import Build
+
 logger = logging.getLogger(__name__)
 
 #: Libraries a machine without a GPU needs for the jobs here (no model): pinned as in the
@@ -384,7 +386,7 @@ def embed_launch(
 BUILD_ROOT = "/data"
 
 
-def index_launch(settings: Settings) -> Launch:
+def index_launch(settings: Settings, build: Build) -> Launch:
     """`miroir scw build-pop-index` on a machine with much memory and a large disk."""
 
     def start(shell: Shell, machine: Machine) -> None:
@@ -392,17 +394,17 @@ def index_launch(settings: Settings) -> Launch:
         start_watch(shell, machine)
         start_cpu_process(
             shell,
-            "pop-index",
-            f"scw build-pop-index --work {BUILD_ROOT}/work",
-            env={DATA_DIR_VARIABLE: f"{BUILD_ROOT}/inputs"},
+            build.job,
+            f"scw build-pop-index --work {BUILD_ROOT}/work --index {build.name}",
+            env={DATA_DIR_VARIABLE: f"{BUILD_ROOT}/{build.inputs}"},
         )
 
     return Launch(
-        job="pop-index",
+        job=build.job,
         shards=(0,),
         start=start,
         alive="pgrep -fc 'miroir scw [b]uild-pop-index' || true",
-        logs=f"tail -n 40 {REMOTE_ROOT}/pop-index.log",
+        logs=f"tail -n 40 {REMOTE_ROOT}/{build.job}.log",
     )
 
 

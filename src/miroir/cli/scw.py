@@ -321,6 +321,12 @@ def scw_pop_embed(
     ] = False,
     l40s: Annotated[bool, typer.Option("--l40s", help="An L40S instead of an L4.")] = False,
     dump: Annotated[bool, typer.Option(help="The files the ministry's dump added.")] = False,
+    dump_root: Annotated[str, typer.Option(help="Vectors root of a --dump run.")] = (
+        DUMP_VECTORS_ROOT
+    ),
+    dump_skip: Annotated[str, typer.Option(help="List of files a --dump run skips.")] = (
+        EMBEDDED_LIST_KEY
+    ),
     offer: Annotated[
         str, typer.Option(help='One offer only, "zone:type", e.g. fr-par-2:L4-1-24G.')
     ] = "",
@@ -349,8 +355,8 @@ def scw_pop_embed(
         a3_batch=a3_batch,
         check=check,
         a7_trials=a7_trials,
-        root=DUMP_VECTORS_ROOT if dump else VECTORS_ROOT,
-        skip_key=EMBEDDED_LIST_KEY if dump else JULY_LIST_KEY,
+        root=dump_root if dump else VECTORS_ROOT,
+        skip_key=dump_skip if dump else JULY_LIST_KEY,
     )
     offers = [o for o in OFFERS if o.zone == "fr-par-2" and ("L40S" in o.commercial_type) == l40s]
     if offer:
@@ -374,6 +380,7 @@ def scw_stock_run(
     ],
     *,
     parts: Annotated[int, typer.Option(help="Ranges the pieces are cut into.")] = 8,
+    pieces: Annotated[int, typer.Option(help="Pieces in all.")] = 4096,
     max_machines: Annotated[int, typer.Option(help="Machines at once.")] = 4,
     stop_eur: Annotated[float, typer.Option(help="No new machine at this ledger total.")] = 165.0,
     poll_s: Annotated[float, typer.Option()] = 60.0,
@@ -383,7 +390,7 @@ def scw_stock_run(
     import subprocess  # noqa: PLC0415
     import time  # noqa: PLC0415
 
-    from miroir.jobs.bulk import PIECES, piece_ranges  # noqa: PLC0415
+    from miroir.jobs.bulk import piece_ranges  # noqa: PLC0415
     from miroir.jobs.scaleway import InstanceApi, MachineLedger  # noqa: PLC0415
     from miroir.jobs.stock_queue import GpuOffer, PieceRange, Run, StockQueue  # noqa: PLC0415
 
@@ -406,7 +413,7 @@ def scw_stock_run(
         )
 
     queue = StockQueue(
-        ranges=piece_ranges(0, PIECES - 1, parts),
+        ranges=piece_ranges(0, pieces - 1, parts),
         offers=STOCK_OFFERS,
         max_machines=max_machines,
         stop_eur=stop_eur,
@@ -504,13 +511,28 @@ def scw_crop_embed(
     *,
     any_gpu: AnyGpu = False,
     reverse: Annotated[bool, typer.Option("--reverse", help="Last piece first.")] = False,
+    dump: Annotated[bool, typer.Option(help="The files the ministry's dump added.")] = False,
 ) -> None:
     """3x3 crop vectors of every stored POP file, pieces `first` to `last`, on one GPU machine
     (resumable: pieces already written are skipped; `--reverse` starts from the last, to share
     a range with a machine already on it). The spec comes from `crop-embed-spec`."""
-    from miroir.jobs.crop_embed import FULL_NAME  # noqa: PLC0415
+    from miroir.jobs.crop_embed import DUMP_NAME, FULL_NAME  # noqa: PLC0415
 
-    _crop_job(FULL_NAME, first, last, max_hours, any_gpu=any_gpu, reverse=reverse)
+    name = DUMP_NAME if dump else FULL_NAME
+    _crop_job(name, first, last, max_hours, any_gpu=any_gpu, reverse=reverse)
+
+
+@app.command("crop-dump-spec")
+def scw_crop_dump_spec(
+    files: Annotated[Path, typer.Option(help="Files to crop, one id a line.")],
+) -> None:
+    """The crop run of the dump's files: the first run's spec on these files alone, so the
+    two sets of crops share one projection. Prints how many pieces it has."""
+    from miroir.jobs.crop_embed import write_dump_spec  # noqa: PLC0415
+
+    ids = files.read_text(encoding="utf-8").split()
+    spec = write_dump_spec(get_settings(), ids)
+    typer.echo(f"{spec.name}: {len(spec.files):,} files in {len(spec.pieces())} pieces")
 
 
 @app.command("crop-embed-spec")
@@ -571,20 +593,28 @@ def scw_crop_measure(
 @app.command("build-pop-index", hidden=True)
 def scw_build_pop_index(
     work: Annotated[Path, typer.Option(help="Scratch folder for the gathered vectors.")],
+    index: Annotated[str, typer.Option(help="pop-all or pop-full.")] = "pop-all",
 ) -> None:
     """Gather the vectors and build the `pop-all` bundle. Runs on a Scaleway machine."""
-    from miroir.index.pop_all import build_on_machine  # noqa: PLC0415
+    from miroir.index.crop_bundle import build_full_crops  # noqa: PLC0415
+    from miroir.index.pop_all import BUILDS, POP_FULL, build_on_machine  # noqa: PLC0415
 
-    build_on_machine(get_settings(), work)
+    settings = get_settings()
+    build_on_machine(settings, work, BUILDS[index])
+    if BUILDS[index] is POP_FULL:
+        build_full_crops(settings)
 
 
 @app.command("pop-index")
-def scw_pop_index(max_hours: MaxHours = 6.0) -> None:
+def scw_pop_index(
+    max_hours: MaxHours = 6.0,
+    index: Annotated[str, typer.Option(help="pop-all or pop-full.")] = "pop-all",
+) -> None:
     """Build the `pop-all` index bundle on a machine with much memory; it lands in the index
     bucket. The vectors must be in the images bucket (`pop-download`, `pop-embed`)."""
-    from miroir.index.pop_all import run_pop_index  # noqa: PLC0415
+    from miroir.index.pop_all import BUILDS, run_pop_index  # noqa: PLC0415
 
-    for status in run_pop_index(get_settings(), max_hours=max_hours):
+    for status in run_pop_index(get_settings(), max_hours=max_hours, build=BUILDS[index]):
         typer.echo(status.line())
 
 

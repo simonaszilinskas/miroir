@@ -23,7 +23,7 @@ from __future__ import annotations
 import io
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -54,6 +54,8 @@ SLICE_PIECE_FILES = 500
 #: Names of the two jobs.
 SLICE_NAME = "slice-3x3"
 FULL_NAME = "pop-3x3"
+#: The files the ministry's dump added, cropped apart: the first run's pieces stay as written.
+DUMP_NAME = "dump-3x3"
 
 
 class Precision(StrEnum):
@@ -405,6 +407,29 @@ def write_full_spec(settings: Settings, precision: Precision, dims: int) -> Crop
         key,
     )
     spec = full_spec(precision, key, dims)
+    put_spec(settings, s3, spec)
+    return spec
+
+
+def dump_spec(first_run: CropSpec, files: Sequence[str]) -> CropSpec:
+    """The first run's crops on `files`: same grid, precision and projection."""
+    return replace(
+        first_run,
+        name=DUMP_NAME,
+        files=tuple(files),
+        queries=(),
+        trial=0,
+        note=f"3x3 crops of the {len(files):,} files the ministry's dump added",
+    )
+
+
+def write_dump_spec(settings: Settings, files: Sequence[str]) -> CropSpec:
+    from miroir.jobs.objects import s3_client  # noqa: PLC0415
+
+    s3 = s3_client(settings)
+    bucket = bucket_name(settings, Bucket.IMAGES)
+    first_run = read_crop_spec(s3.get_object(Bucket=bucket, Key=spec_key(FULL_NAME))["Body"].read())
+    spec = dump_spec(first_run, files)
     put_spec(settings, s3, spec)
     return spec
 

@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import io
 from dataclasses import replace
 from pathlib import Path
 
 import httpx
+import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
 from miroir.config import POP_ASSET_HOST, Settings
+from miroir.index.pop_all import gather_pieces
 from miroir.jobs.bulk import DUMP_VECTORS_ROOT, embed_job, piece_key
+from miroir.jobs.crop_embed import DUMP_NAME, Precision, dump_spec, full_spec
 from miroir.jobs.dump_lists import build_lists, host_group, remove_failed
 from miroir.jobs.pop_download import Downloader, Item, Pacer, Throttle
 from miroir.records.model import Collection, Record
@@ -176,3 +180,55 @@ def test_dump_vectors_stay_apart_from_the_first_run() -> None:
     assert piece_key("A7", "abc", DUMP_VECTORS_ROOT) == "vectors-dump/A7/abc.npz"
     assert embed_job(0, 9) == "embed-0-9"
     assert embed_job(0, 9, DUMP_VECTORS_ROOT) == "vectors-dump-embed-0-9"
+
+
+def test_the_dump_crops_keep_the_first_runs_projection() -> None:
+    first = full_spec(Precision.FP16, "crops/pop-3x3/projection.npz", 256)
+    spec = dump_spec(first, ["a", "b"])
+    assert spec.name == DUMP_NAME
+    assert spec.files == ("a", "b")
+    assert (spec.projection_key, spec.dims, spec.grid) == (
+        first.projection_key,
+        first.dims,
+        first.grid,
+    )
+    assert spec.keep_whole
+    assert spec.pieces() == ["0000"]
+
+
+class _Pieces:
+    """A bucket holding one model's pieces under two roots."""
+
+    def __init__(self) -> None:
+        self.bodies: dict[str, bytes] = {}
+
+    def put(self, key: str, ids: list[str]) -> None:
+        out = io.BytesIO()
+        np.savez(out, ids=np.array(ids), vectors=np.ones((len(ids), 2), np.float16))
+        self.bodies[key] = out.getvalue()
+
+    def get_paginator(self, _name: str) -> _Pieces:
+        return self
+
+    def paginate(self, **kw: str) -> list[dict[str, list[dict[str, object]]]]:
+        keys = [k for k in self.bodies if k.startswith(kw["Prefix"])]
+        return [{"Contents": [{"Key": k, "Size": 1} for k in keys]}]
+
+    def get_object(self, **kw: str) -> dict[str, io.BytesIO]:
+        return {"Body": io.BytesIO(self.bodies[kw["Key"]])}
+
+
+def test_vectors_gather_from_every_root_and_a_missing_piece_is_no_error(tmp_path: Path) -> None:
+    bucket = _Pieces()
+    bucket.put("vectors/A7/000.npz", ["a"])
+    bucket.put("vectors-dump/A7/000.npz", ["b", "c"])
+    rows = gather_pieces(
+        bucket,  # pyright: ignore[reportArgumentType]
+        "b",
+        "A7",
+        tmp_path / "m.npy",
+        (3, 2),
+        ("vectors", "vectors-dump", "vectors-dump-2"),
+    )
+    assert sorted(rows) == ["a", "b", "c"]
+    assert sorted(rows.values()) == [0, 1, 2]
