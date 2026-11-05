@@ -291,7 +291,15 @@ def run_unattended(
                 raise TimeoutError(msg)
 
 
-def download_launch(settings: Settings, shards: Sequence[int], of: int, workers: int) -> Launch:
+def download_launch(  # noqa: PLR0917 (one call site)
+    settings: Settings,
+    shards: Sequence[int],
+    of: int,
+    workers: int,
+    job: str = "download",
+    list_key: str = IMAGE_LIST_KEY,
+    rate: float = 0.0,
+) -> Launch:
     """Shards of `miroir scw download`, `workers` threads each, on a machine without a GPU."""
 
     def start(shell: Shell, machine: Machine) -> None:
@@ -300,16 +308,17 @@ def download_launch(settings: Settings, shards: Sequence[int], of: int, workers:
         for shard in shards:
             start_cpu_process(
                 shell,
-                f"download-{shard}",
-                f"scw download --shard {shard} --of {of} --workers {workers}",
+                f"{job}-{shard}",
+                f"scw download --shard {shard} --of {of} --workers {workers} --job {job} "
+                f"--list-key {shlex.quote(list_key)} --rate {rate}",
             )
 
     return Launch(
-        job="download",
+        job=job,
         shards=tuple(shards),
         start=start,
         alive="pgrep -fc 'miroir scw [d]ownload' || true",
-        logs=f"tail -n 30 {REMOTE_ROOT}/download-*.log",
+        logs=f"tail -n 30 {REMOTE_ROOT}/{job}-*.log",
     )
 
 

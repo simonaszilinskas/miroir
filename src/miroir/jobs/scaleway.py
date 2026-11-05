@@ -96,13 +96,19 @@ CPU_OFFERS = (
     Offer("fr-par-1", "GP1-M", 0.40, CPU_IMAGE_LABEL),
     Offer("fr-par-2", "POP2-16C-64G", 0.60, CPU_IMAGE_LABEL),
 )
+#: For slow, gentle work: two cores and a small disk, with its IP (€0.0735 + €0.0026 + €0.005
+#: an hour, read 2026-11-05, rounded up).
+SMALL_OFFERS = (
+    Offer("fr-par-2", "POP2-2C-8G", 0.09, CPU_IMAGE_LABEL, 20),
+    Offer("fr-par-1", "POP2-2C-8G", 0.09, CPU_IMAGE_LABEL, 20),
+)
 MEMORY_OFFERS = (
     Offer("fr-par-2", "POP2-HM-16C-128G", 1.05, CPU_IMAGE_LABEL, 300),
     Offer("fr-par-1", "GP1-L", 0.77, CPU_IMAGE_LABEL, 300),
     Offer("fr-par-1", "POP2-HM-16C-128G", 1.05, CPU_IMAGE_LABEL, 300),
 )
 #: Zones `leftovers` looks in: every zone an offer names.
-ZONES = tuple(dict.fromkeys(o.zone for o in (*OFFERS, *CPU_OFFERS, *MEMORY_OFFERS)))
+ZONES = tuple(dict.fromkeys(o.zone for o in (*OFFERS, *CPU_OFFERS, *SMALL_OFFERS, *MEMORY_OFFERS)))
 #: Euros to dollars, rounded up, for run costs in dollars (`RunInfo.cost_usd`).
 EUR_TO_USD = 1.20
 

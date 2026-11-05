@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 from miroir.cli.common import MaxHours
 from miroir.config import get_settings
+from miroir.jobs.bulk import IMAGE_LIST_KEY
 
 app = typer.Typer(
     no_args_is_help=True,
@@ -175,15 +176,20 @@ def scw_watch(
 
 
 @app.command("download", hidden=True)
-def scw_download(
+def scw_download(  # noqa: PLR0917 (typer options)
     shard: Annotated[int, typer.Option()],
     of: ShardCount,
     workers: Annotated[int, typer.Option(help="Parallel downloads.")] = 16,
+    job: Annotated[str, typer.Option()] = "download",
+    list_key: Annotated[str, typer.Option()] = IMAGE_LIST_KEY,
+    rate: Annotated[float, typer.Option()] = 0.0,
 ) -> None:
     """Store one shard of the POP images in the images bucket. Runs on a Scaleway machine."""
     from miroir.jobs.pop_download import run_download  # noqa: PLC0415
 
-    run_download(get_settings(), shard=shard, of=of, workers=workers)
+    run_download(
+        get_settings(), shard=shard, of=of, workers=workers, job=job, list_key=list_key, rate=rate
+    )
 
 
 @app.command("pop-download")
@@ -196,9 +202,13 @@ def scw_pop_download(
     upload_list: Annotated[
         bool, typer.Option(help="Write the image list to the bucket first.")
     ] = False,
+    job: Annotated[str, typer.Option(help="Name of the run's status files.")] = "download",
+    list_key: Annotated[str, typer.Option(help="The image list in the bucket.")] = IMAGE_LIST_KEY,
+    rate: Annotated[float, typer.Option(help="Requests a second per shard; 0: no limit.")] = 0.0,
+    small: Annotated[bool, typer.Option(help="Two cores, for a slow gentle run.")] = False,
 ) -> None:
     """Download POP images to the images bucket on a machine without a GPU (resumable)."""
-    from miroir.jobs.scaleway import CPU_OFFERS  # noqa: PLC0415
+    from miroir.jobs.scaleway import CPU_OFFERS, SMALL_OFFERS  # noqa: PLC0415
     from miroir.jobs.scw_bulk import (  # noqa: PLC0415
         download_launch,
         july_ids,
@@ -210,12 +220,29 @@ def scw_pop_download(
     if upload_list:
         typer.echo(f"image list: {upload_image_list(settings, july_ids(settings)):,} files")
     picked = [int(k) for k in shards.split(",")]
-    launch = download_launch(settings, picked, of, workers)
-    done = run_unattended(
-        settings, launch, offers=CPU_OFFERS, max_hours=max_hours, purpose="download"
-    )
+    launch = download_launch(settings, picked, of, workers, job, list_key, rate)
+    offers = SMALL_OFFERS if small else CPU_OFFERS
+    done = run_unattended(settings, launch, offers=offers, max_hours=max_hours, purpose=job)
     for status in done:
         typer.echo(status.line())
+
+
+@app.command("dump-lists")
+def scw_dump_lists(
+    stored: Annotated[Path, typer.Option(help="File ids already in the bucket, one a line.")],
+    *,
+    upload: Annotated[bool, typer.Option(help="Send the lists to the images bucket.")] = False,
+) -> None:
+    """What the dump tables still need, one list per kind of host."""
+    from miroir.jobs.dump_lists import build_lists, upload_lists  # noqa: PLC0415
+
+    settings = get_settings()
+    held = frozenset(stored.read_text(encoding="utf-8").split())
+    report = build_lists(settings, settings.scaleway_dir / "image-files.parquet", held)
+    typer.echo(json.dumps(report, indent=2, ensure_ascii=False))
+    if upload:
+        for key in upload_lists(settings):
+            typer.echo(f"sent {key}")
 
 
 @app.command("embed", hidden=True)
