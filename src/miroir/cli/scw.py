@@ -350,6 +350,22 @@ def scw_crop_embed_run(
     run_crop_embed(get_settings(), name=name, first=first, last=last, reverse=reverse)
 
 
+@app.command("cpu-speed-run", hidden=True)
+def scw_cpu_speed_run() -> None:
+    """Time the models on this machine's CPU. Runs on a Scaleway machine, never the Mac."""
+    from miroir.remote.cpu_speed import run_cpu_speed  # noqa: PLC0415 (machine only)
+
+    run_cpu_speed(get_settings())
+
+
+@app.command("cpu-speed")
+def scw_cpu_speed() -> None:
+    """How fast MegaLoc and EmbeddingGemma 2 run on a machine without a GPU (about €0.15)."""
+    from miroir.jobs.cpu_speed import run_speed  # noqa: PLC0415
+
+    typer.echo(f"written to {run_speed(get_settings())}")
+
+
 @app.command("crop-short-slice")
 def scw_crop_short_slice(
     max_hours: MaxHours = 2.0,
