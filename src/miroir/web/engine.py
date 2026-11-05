@@ -39,6 +39,7 @@ from miroir.web.catalog import (
     read_catalog,
 )
 from miroir.web.crops import CropIndex, CropStore, has_crops, read_crops
+from miroir.web.hosted_caption import HostedCaptions
 from miroir.web.levels import (
     LEVEL_LABELS,
     LEVELS_FILE,
@@ -223,6 +224,8 @@ class SearchResponse:
     """The caption was read from the photo in this search (not given by the person)."""
     caption_place: str | None = None
     """The commune the caption names, as the index writes it; buildings near it rank higher."""
+    caption_sent_to: str | None = None
+    """The outside model the photo went to, to read its caption; the page says so."""
 
 
 class Engine:
@@ -338,6 +341,7 @@ class Engine:
             caption=archive.caption or None,
             caption_read=archive.read,
             caption_place=None if place is None else place.label,
+            caption_sent_to=archive.sent_to,
         )
 
     def photo_scores(self, request: SearchRequest) -> Floats:
@@ -426,11 +430,16 @@ class Engine:
         cut = cut_picture(opened.upright, picture) if picture and self.archive.crop else None
         query = prepare_upright(opened.upright) if cut is None else prepare_photo(cut)
         read = False
+        sent_to: str | None = None
         if request.caption is not None:
             caption = clean_caption(request.caption)
         elif picture is not None and self.captions is not None:
             tick = time.monotonic()
-            caption = clean_caption(self.captions.read(request.image))
+            if isinstance(self.captions, HostedCaptions):
+                reading = self.captions.reading(request.image)
+                caption, sent_to = reading.text, reading.sent_to
+            else:
+                caption = clean_caption(self.captions.read(request.image))
             timings["caption"] = _ms(tick)
             read = True
         else:
@@ -443,6 +452,7 @@ class Engine:
             caption=caption,
             read=read,
             place=place,
+            sent_to=sent_to,
         )
 
     # --- the two kinds of query ------------------------------------------------------------
@@ -669,6 +679,7 @@ class _Archive:
     caption: str = ""
     read: bool = False
     place: CaptionPlace | None = None
+    sent_to: str | None = None
 
 
 def _shares(picture: Picture) -> tuple[float, float, float, float]:

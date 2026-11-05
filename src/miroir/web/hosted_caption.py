@@ -1,0 +1,133 @@
+"""An archive print's caption read by the hosted model, on a machine with no GPU for Qwen3-VL.
+
+The Mistral model of the agentic search (`miroir.web.chat_model`), the prompt of the open
+reader (`miroir.caption.CAPTION_QUESTION`). Only a photo `images.mount` took for a print on its
+card comes here, one call a photo, under a small cap per day (`Settings.caption_day_usd`).
+Over the cap, without an answer in `CAPTION_WAIT_S`, or on any refusal the search goes on
+without the caption. `CaptionReading.sent_to` says when the photo left, so the page can say so.
+
+`Engine.search` is synchronous and holds the site's one search thread, so the wait is short:
+a slow model must not stall everyone else's search.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+import logging
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from PIL import Image as PILImage
+from PIL import ImageOps
+
+from miroir.caption import CAPTION_QUESTION, CAPTION_SIDE, clean_caption
+from miroir.images.fetch import JPEG_QUALITY
+from miroir.images.mount import Picture
+from miroir.jobs.openrouter import JSON
+from miroir.web.chat_model import ChatModel, ModelError
+from miroir.web.chat_spend import Budget, Hold, Limits, SpendStore
+
+logger = logging.getLogger(__name__)
+
+MODEL_LABEL = "Mistral Large 4"
+#: Seconds a search waits for the caption.
+CAPTION_WAIT_S = 12.0
+#: What a call is held as until its cost is known, and counted as if no answer tells.
+GUESS_USD = 0.01
+
+
+@dataclass(frozen=True, slots=True)
+class CaptionReading:
+    text: str
+    """The caption line, "" when none came."""
+    sent_to: str | None
+    """The outside model the photo went to; None when it left the machine for nobody."""
+
+
+def data_url(jpeg: bytes) -> str:
+    """The photo, at most `CAPTION_SIDE` on its long side as the open reader sees it."""
+    with PILImage.open(io.BytesIO(jpeg)) as opened:
+        image = ImageOps.exif_transpose(opened).convert("RGB")
+    image.thumbnail((CAPTION_SIDE, CAPTION_SIDE), PILImage.Resampling.LANCZOS)
+    out = io.BytesIO()
+    image.save(out, format="JPEG", quality=JPEG_QUALITY)
+    return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
+
+
+def without_picture(jpeg: bytes, picture: Picture) -> bytes:
+    """The card alone: the print painted over in the card's own tone, so the caption can be
+    read with the print itself left at home."""
+    with PILImage.open(io.BytesIO(jpeg)) as opened:
+        image = ImageOps.exif_transpose(opened).convert("RGB")
+    box = picture.scaled(image.width, image.height)
+    red, green, blue = image.resize((1, 1), box=(0, 0, 4, 4)).tobytes()
+    image.paste((red, green, blue), (box.left, box.top, box.right, box.bottom))
+    out = io.BytesIO()
+    image.save(out, format="JPEG", quality=JPEG_QUALITY)
+    return out.getvalue()
+
+
+def caption_body(jpeg: bytes) -> dict[str, JSON]:
+    return {
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": CAPTION_QUESTION},
+                    {"type": "image_url", "image_url": {"url": data_url(jpeg)}},
+                ],
+            }
+        ]
+    }
+
+
+def _today() -> str:
+    return datetime.now(UTC).date().isoformat()
+
+
+class HostedCaptions:
+    """A `CaptionReader` that calls the model; `reading` also says where the photo went."""
+
+    def __init__(
+        self,
+        model: ChatModel,
+        store: SpendStore,
+        *,
+        day_usd: float,
+        wait_s: float = CAPTION_WAIT_S,
+        today: Callable[[], str] = _today,
+    ) -> None:
+        self._model = model
+        self._budget = Budget(store, Limits(day_usd, day_usd), today)
+        self._wait_s = wait_s
+        self._lock = threading.Lock()
+
+    def read(self, jpeg: bytes) -> str:
+        return self.reading(jpeg).text
+
+    def reading(self, jpeg: bytes) -> CaptionReading:
+        with self._lock:
+            return asyncio.run(self._read(jpeg))
+
+    async def _read(self, jpeg: bytes) -> CaptionReading:
+        hold = await self._budget.hold(0.0, GUESS_USD)
+        if not isinstance(hold, Hold):
+            logger.info("captions: over the day's cap")
+            return CaptionReading("", None)
+        body = caption_body(jpeg)
+        try:
+            answer = await asyncio.wait_for(self._model.complete(body), self._wait_s)
+        except ModelError as err:
+            logger.warning("caption not read: %s", err)
+            await self._budget.settle(hold, GUESS_USD if err.maybe_billed else 0.0)
+            return CaptionReading("", MODEL_LABEL)
+        except TimeoutError:
+            logger.warning("caption not read in %.0f s", self._wait_s)
+            await self._budget.settle(hold, GUESS_USD)  # the call runs on, and is paid for
+            return CaptionReading("", MODEL_LABEL)
+        await self._budget.settle(hold, answer.cost_usd)
+        return CaptionReading(clean_caption(answer.text), MODEL_LABEL)

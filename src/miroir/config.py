@@ -170,6 +170,8 @@ class Settings(BaseSettings):
     # caps, in dollars, per conversation and per UTC day (all conversations together).
     chat_conversation_usd: float = 0.10
     chat_day_usd: float = 2.0
+    #: Cap per UTC day on captions read by the hosted model, on a machine with no GPU.
+    caption_day_usd: float = 0.5
     #: Cap on the resized-image cache, in megabytes. Oldest files go first.
     image_cache_mb: int = 1024
 
@@ -243,6 +245,7 @@ class Settings(BaseSettings):
         values = {
             "MIROIR_CHAT_CONVERSATION_USD": str(self.chat_conversation_usd),
             "MIROIR_CHAT_DAY_USD": str(self.chat_day_usd),
+            "MIROIR_CAPTION_DAY_USD": str(self.caption_day_usd),
         }
         secrets = {
             "APP_PASSWORD": self.app_password,

@@ -41,6 +41,7 @@ Every setting is read by `src/miroir/config.py`, from the environment or from `.
 | `MIROIR_APP_PASSWORD`, `MIROIR_SESSION_SECRET` | The prototype website's shared password and cookie key (`miroir web secret`; `miroir demo install` sends the password to the demo machine) |
 | `MIROIR_MCP_TOKENS` | The MCP connector's tokens, `name=token,...` (`miroir web mcp-token <name>`; `miroir demo install` sends them; prototype.md, "Utiliser MIROIR depuis ChatGPT ou Claude") |
 | `MIROIR_CHAT_CONVERSATION_USD`, `MIROIR_CHAT_DAY_USD` | Spending caps of the agentic search, per conversation and per day in dollars (defaults 0.10 and 2) |
+| `MIROIR_CAPTION_DAY_USD` | Cap per day, in dollars, on captions the hosted model reads where there is no GPU (default 0.50) |
 
 Data and images are never stored in the repository. Secrets are never committed.
 
