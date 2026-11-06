@@ -104,9 +104,9 @@ Measured on 2026-11-05 and 6:
 |---|---|---|---|
 | Download, POP | 2 GP1-M | 54 min | €0.71 |
 | Download, `www2` at 4.5 a second | 1 POP2-2C-8G | 4 h 52 | €0.44 |
-| A7 and A3, 1,684,592 files | 2 L40S, 2 L4, then fewer | 9 h | €38 |
-| 3x3 crops, 15.2M | 1 to 2 L40S, 1 L4 | 6 h 40 | €10 |
-| `pop-full`, crops, CPU form | 1 POP2-HM-16C-128G, 1 POP2-HC-16C-32G | 3 h 48 | €3.77 |
+| A7 and A3, 1,684,592 files | 2 L40S, 2 L4, then fewer | 32.5 machine hours | €34.98 |
+| 3x3 crops, 15.2M | 1 to 2 L40S, 1 L4 | 10.9 machine hours | €14.85 |
+| `pop-full`, crops, CPU form, one failed run included | 1 POP2-HM-16C-128G, 1 POP2-HC-16C-32G | 5.4 machine hours | €5.49 |
 
 An L40S embeds 23 files a second, an L4 9.4. An L40S cuts and embeds 500 crops a second.
 
