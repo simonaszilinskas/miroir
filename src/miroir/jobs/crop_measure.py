@@ -229,11 +229,32 @@ def fetch_out(settings: Settings, s3: S3Client, index: str) -> Path:
 GPU_PROBE = "nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader && "
 
 
+def measure_logs() -> str:
+    """How the measure ended, for a process that left no trace of its own: the exit code
+    (137 is a kill, 139 a crash in native code), what the kernel said, the memory left."""
+    return (
+        "docker logs --tail 40 measure 2>&1; "
+        "docker inspect -f 'exit={{.State.ExitCode}} oom={{.State.OOMKilled}} "
+        "error={{.State.Error}}' measure; "
+        "free -m; "
+        "journalctl -k -n 30 --no-pager 2>&1 | tail -n 30; "
+        "dmesg 2>&1 | grep -iE 'killed process|out of memory|segfault|general protection' "
+        "| tail -n 10"
+    )
+
+
+def spaced[T](items: Sequence[T], count: int) -> list[T]:
+    """`count` items spread over the list, every set among them; all of it for 0."""
+    if not count or count >= len(items):
+        return list(items)
+    return [items[n * len(items) // count] for n in range(count)]
+
+
 def container_flags(*, cpu: bool) -> str:
     return "--shm-size 8g" if cpu else "--gpus all --shm-size 8g"
 
 
-def measure_launch(settings: Settings, index: str, *, cpu: bool = False) -> Launch:
+def measure_launch(settings: Settings, index: str, *, cpu: bool = False, limit: int = 0) -> Launch:
     """`miroir scw crop-measure-run` in the job image, on a GPU machine or, for a bundle with
     a form, the machine it would be served on."""
     from miroir.jobs.scw_bulk import SETUP_TIMEOUT_S, Launch  # noqa: PLC0415
@@ -266,7 +287,7 @@ def measure_launch(settings: Settings, index: str, *, cpu: bool = False) -> Laun
         )
         shell.run(
             f"{run} --name measure {container_flags(cpu=cpu)} {IMAGE_TAG} scw crop-measure-run "
-            f"--index {index}"
+            f"--index {index} --limit {limit}"
         )
 
     return Launch(
@@ -274,12 +295,14 @@ def measure_launch(settings: Settings, index: str, *, cpu: bool = False) -> Laun
         shards=(0,),
         start=start,
         alive="docker ps -q --filter name=^measure$ | wc -l",
-        logs="docker logs --tail 40 measure 2>&1",
+        logs=measure_logs(),
         probe=("" if cpu else GPU_PROBE) + "free -g | sed -n 2p && df -h / | tail -1",
     )
 
 
-def run_measure(settings: Settings, index: str, *, max_hours: float, cpu: bool = False) -> Path:
+def run_measure(
+    settings: Settings, index: str, *, max_hours: float, cpu: bool = False, limit: int = 0
+) -> Path:
     """T1, T2, T2b, T3, T5, PARTS and VET (tune halves) searched with the site's code, crops
     off and on, on a GPU machine or with `cpu` on `SERVE_OFFER`; writes
     eval/results/R3/SL-<index>.json, returns its path."""
@@ -308,7 +331,8 @@ def run_measure(settings: Settings, index: str, *, max_hours: float, cpu: bool =
     if cpu:
         offers = [SERVE_OFFER]
     run_unattended(
-        settings, measure_launch(settings, index, cpu=cpu), offers=offers, max_hours=max_hours,
+        settings, measure_launch(settings, index, cpu=cpu, limit=limit), offers=offers,
+        max_hours=max_hours,
         purpose="crop measure",
     )  # fmt: skip
     out = read_out(fetch_out(settings, s3, index).read_bytes())
@@ -321,6 +345,6 @@ def run_measure(settings: Settings, index: str, *, max_hours: float, cpu: bool =
         "skipped": list(spec.skipped),
         "vet_ranks": {r.query_id: [r.off, r.on] for r in out.ranks if r.set_id == "VET"},
     }
-    path = eval_result_path("R3", "SL", index)
+    path = eval_result_path("R3", "SL", f"{index}-few" if limit else index)
     path.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
     return path

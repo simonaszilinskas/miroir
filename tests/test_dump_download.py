@@ -26,6 +26,7 @@ from miroir.jobs.bulk import (
     status_key,
 )
 from miroir.jobs.crop_embed import DUMP_NAME, Precision, dump_spec, full_spec
+from miroir.jobs.crop_measure import measure_logs, spaced
 from miroir.jobs.dump_lists import (
     FINAL_FAILURES,
     build_lists,
@@ -35,9 +36,11 @@ from miroir.jobs.dump_lists import (
 )
 from miroir.jobs.pop_download import Downloader, Item, Pacer, Throttle
 from miroir.jobs.scaleway import MEMORY_OFFERS
+from miroir.jobs.scw_bulk import death_key, record_death
 from miroir.records.model import Collection, Record
 from miroir.records.store import read_records, write_records
 from miroir.web.bundle import INDEXES
+from miroir.web.store import SCAN_ROWS, SCAN_WORKERS, A7Scan
 from tests.helpers import FIXTURE_EXPORTS
 from tests.test_dump import old_record
 
@@ -345,3 +348,46 @@ def test_a_failed_full_build_says_so_and_raises(
         full_build.build_full(settings, tmp_path)
     final = JobStatus.from_json(bucket.stored[status_key(pop_all.POP_FULL.whole_job, 0)])
     assert final.state is JobState.FAILED
+
+
+def test_a_full_scan_of_pop_full_holds_little_memory() -> None:
+    assert SCAN_ROWS * 768 * 4 * SCAN_WORKERS < 1 << 30
+
+
+def test_the_scan_scores_every_row_across_its_blocks() -> None:
+    rows = np.ones((SCAN_ROWS + 3, 4), dtype=np.int8)
+    scan = A7Scan(rows=rows, scale=np.full(SCAN_ROWS + 3, 0.5, dtype=np.float32))
+    scores = scan.a7(np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32))
+    assert scores.shape == (SCAN_ROWS + 3,)
+    assert (scores == 0.5).all()
+
+
+class _Puts:
+    def __init__(self) -> None:
+        self.bodies: dict[str, str] = {}
+
+    def put_object(self, **kw: Any) -> None:
+        self.bodies[kw["Key"]] = kw["Body"].decode()
+
+
+def test_a_job_that_vanishes_is_marked_failed_with_how_it_ended() -> None:
+    s3 = _Puts()
+    record_death(s3, "b", "crop-measure", (0,), "exit=137 oom=false\nOut of memory: Killed")  # pyright: ignore[reportArgumentType]
+    status = JobStatus.from_json(s3.bodies[status_key("crop-measure", 0)])
+    assert status.state is JobState.FAILED
+    assert "exit=137" in status.note
+    assert "Out of memory" in s3.bodies[death_key("crop-measure")]
+
+
+def test_a_vanished_measure_leaves_its_exit_code_and_the_kernel_log() -> None:
+    logs = measure_logs()
+    for word in ("docker inspect", "OOMKilled", "ExitCode", "dmesg", "journalctl -k", "free -m"):
+        assert word in logs
+    assert logs.index("docker logs") < logs.index("dmesg")  # the end of the text is what is kept
+
+
+def test_a_few_queries_spread_over_the_sets() -> None:
+    queries = list(range(100))
+    assert spaced(queries, 4) == [0, 25, 50, 75]
+    assert spaced(queries, 0) == queries
+    assert spaced(queries, 500) == queries

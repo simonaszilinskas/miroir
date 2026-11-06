@@ -34,6 +34,7 @@ from miroir.jobs.crop_measure import (
     out_key,
     outside_key,
     read_measure_spec,
+    spaced,
     spec_key,
     supplied_key,
 )
@@ -54,7 +55,7 @@ TOGETHER_KEY = "four_at_once"
 FEW = 5000
 
 
-def run_crop_measure(settings: Settings, index: str) -> None:
+def run_crop_measure(settings: Settings, index: str, *, limit: int = 0) -> None:
     s3 = s3_client(settings)
     bucket = bucket_name(settings, Bucket.IMAGES)
     status = JobStatus(JOB, 0, 1)
@@ -80,20 +81,23 @@ def run_crop_measure(settings: Settings, index: str) -> None:
         if engine.crops is None:
             msg = f"{index} has no crops"
             raise ValueError(msg)
-        report(note="searching", total=len(spec.queries))
+        queries = spaced(spec.queries, limit)
+        report(note=f"searching; memory {_memory()}", total=len(queries))
         full = engine.crops
         few = replace(full, rule=replace(full.rule, rescore=FEW))
         variants = {"off": None, "on": full, "few": few}
         ranks: list[QueryRanks] = []
         supplied = _supplied(s3, bucket, index)
-        for n, query in enumerate(spec.queries):
+        for n, query in enumerate(queries):
             a7, a3, chroma = _vectors(
                 s3, bucket, index, engine=engine, query=query, supplied=supplied
             )
             ranks.append(_search(engine, query, (a7, a3, chroma), variants))
-            if n % 50 == 0:
-                report(done=n + 1)
+            if n % 50 == 0 or limit:
+                report(done=n + 1, note=f"searching; memory {_memory()}")
         photo_ms = _photo_searches(s3, bucket, index, engine, spec)
+        if limit:
+            photo_ms = {**photo_ms, **_print_searches(s3, bucket, engine, spec)}
         out = MeasureOut(
             index=index, gpu=torch.cuda.get_device_name() if torch.cuda.is_available() else "cpu",
             ranks=tuple(ranks), photo_search_ms=photo_ms, memory_gb=_memory(),
@@ -102,7 +106,7 @@ def run_crop_measure(settings: Settings, index: str) -> None:
     except Exception as err:
         report(state=JobState.FAILED, note=f"{type(err).__name__}: {err}"[:500])
         raise
-    report(state=JobState.DONE, done=len(spec.queries), note="ranks written")
+    report(state=JobState.DONE, done=len(queries), note=f"ranks written; memory {_memory()}")
 
 
 def _search(engine: Engine, query, vectors, variants) -> QueryRanks:
@@ -185,6 +189,21 @@ def _photo_searches(s3, bucket, index, engine: Engine, spec) -> dict[str, tuple[
     if photos:
         out[TOGETHER_KEY] = _together(engine, photos[0])
     return {k: tuple(v) for k, v in out.items()}
+
+
+def _print_searches(s3, bucket, engine: Engine, spec) -> dict[str, tuple[float, ...]]:
+    """An archive print of T1 searched alone, then twice at once."""
+    query = next(q for q in spec.queries if q.set_id == "T1" and q.source is QuerySource.CATALOG)
+    photo = s3.get_object(Bucket=bucket, Key=full_key(query.file_id))["Body"].read()
+    engine.use_crops = True
+    alone = engine.search(SearchRequest(image=photo)).timings_ms["total"]
+
+    def one(_: int) -> float:
+        return engine.search(SearchRequest(image=photo)).timings_ms["total"]
+
+    with ThreadPoolExecutor(2) as pool:
+        both = list(pool.map(one, range(2)))
+    return {"print_alone": (alone,), "print_two_at_once": tuple(both)}
 
 
 def _together(engine: Engine, photo: bytes) -> list[float]:

@@ -626,11 +626,17 @@ def scw_crop_bundle(
 
 
 @app.command("crop-measure-run", hidden=True)
-def scw_crop_measure_run(index: Annotated[str, typer.Option(help="Bundle to measure.")]) -> None:
+def scw_crop_measure_run(
+    index: Annotated[str, typer.Option(help="Bundle to measure.")],
+    limit: Annotated[int, typer.Option(help="Queries to ask; 0: all.")] = 0,
+) -> None:
     """Search the measure's queries crops off and on. Runs on a GPU machine, never the Mac."""
+    import faulthandler  # noqa: PLC0415
+
     from miroir.remote.crop_measure import run_crop_measure  # noqa: PLC0415 (machine only)
 
-    run_crop_measure(get_settings(), index)
+    faulthandler.enable(all_threads=True)  # a crash in native code leaves its stack in the log
+    run_crop_measure(get_settings(), index, limit=limit)
 
 
 @app.command("crop-measure")
@@ -639,12 +645,15 @@ def scw_crop_measure(
     max_hours: MaxHours = 2.0,
     *,
     cpu: Annotated[bool, typer.Option("--cpu", help="On the machine that serves a form.")] = False,
+    limit: Annotated[
+        int, typer.Option(help="A short check: this many queries, and an archive print.")
+    ] = 0,
 ) -> None:
     """T1, T2, T2b, T3, T5, PARTS and VET (tune halves) searched with the site's code, crops
     off and on; hit rates and times go to eval/results/R3."""
     from miroir.jobs.crop_measure import run_measure  # noqa: PLC0415
 
-    path = run_measure(get_settings(), index, max_hours=max_hours, cpu=cpu)
+    path = run_measure(get_settings(), index, max_hours=max_hours, cpu=cpu, limit=limit)
     typer.echo(json.dumps(json.loads(path.read_text())["sets"], indent=1))
     typer.echo(f"written to {path}")
 

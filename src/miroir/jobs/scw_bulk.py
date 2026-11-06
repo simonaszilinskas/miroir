@@ -263,6 +263,19 @@ def session(
         shutil.rmtree(keys, ignore_errors=True)
 
 
+def death_key(job: str) -> str:
+    return f"failures/{job}-death.txt"
+
+
+def record_death(s3: S3Client, bucket: str, job: str, shards: Sequence[int], tail: str) -> None:
+    """A job whose processes are gone cannot say so itself: a hard kill leaves its status at
+    "running". Write the failure and how it ended, before the machine goes."""
+    s3.put_object(Bucket=bucket, Key=death_key(job), Body=tail.encode())
+    for shard in shards:
+        status = JobStatus(job, shard, 1, state=JobState.FAILED, note=f"no process: {tail[-400:]}")
+        s3.put_object(Bucket=bucket, Key=status_key(job, shard), Body=status.to_json().encode())
+
+
 def run_unattended(
     settings: Settings,
     launch: Launch,
@@ -298,6 +311,7 @@ def run_unattended(
             alive = int(shell.run(launch.alive, check=False).strip() or "0")
             if alive == 0:
                 tail = shell.run(launch.logs, check=False)
+                record_death(s3, bucket, launch.job, launch.shards, tail)
                 msg = f"{launch.job}: no process left and not every shard done:\n{tail[-4000:]}"
                 raise RuntimeError(msg)
             if time.time() > machine.deadline - 300:
