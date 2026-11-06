@@ -64,6 +64,7 @@ BOOT_TIMEOUT_S = 15 * 60
 #: How long deleting a machine may take before it is reported as left behind.
 DELETE_TIMEOUT_S = 10 * 60
 POLL_S = 5.0
+STOCK_PER_PAGE = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,7 +84,7 @@ class Offer:
 #: Tried in order until one starts. L4 (24 GB) holds every model the jobs use. The catalogue
 #: bills both by the minute: €0.013125 (L4) and €0.024498 (L40S).
 #: The machine a bundle with a form is served on (`miroir.web.vector_index`), price rounded up.
-SERVE_OFFER = Offer("fr-par-2", "POP2-8C-32G", 0.30, CPU_IMAGE_LABEL)
+SERVE_OFFER = Offer("fr-par-2", "POP2-HM-8C-64G", 0.42, CPU_IMAGE_LABEL)
 OFFERS = (
     Offer("fr-par-2", "L4-1-24G", 0.79),
     Offer("pl-waw-2", "L4-1-24G", 0.79),
@@ -255,12 +256,18 @@ class InstanceApi:
 
     def availability(self, zone: str) -> dict[str, str]:
         """Each commercial type's stock in a zone: "available", "scarce" or "shortage"."""
-        found = self._call(
-            "GET", f"instance/v1/zones/{zone}/products/servers/availability",
-            params={"per_page": 100},
-        )  # fmt: skip
-        servers = cast("dict[str, JSON]", found.get("servers") or {})
-        return {kind: str(info.get("availability", "")) for kind, info in servers.items()}
+        stock: dict[str, str] = {}
+        page = 1
+        while True:  # 137 types in fr-par-2, 100 a page
+            found = self._call(
+                "GET", f"instance/v1/zones/{zone}/products/servers/availability",
+                params={"per_page": STOCK_PER_PAGE, "page": page},
+            )  # fmt: skip
+            servers = cast("dict[str, JSON]", found.get("servers") or {})
+            stock.update({k: str(info.get("availability", "")) for k, info in servers.items()})
+            if len(servers) < STOCK_PER_PAGE:
+                return stock
+            page += 1
 
     def servers(self, zone: str) -> list[JSON]:
         params = {"project": self.project, "per_page": 50}

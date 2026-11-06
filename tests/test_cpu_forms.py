@@ -69,7 +69,7 @@ def test_the_copy_leaves_what_the_form_does_not_read() -> None:
 def test_the_measure_on_a_cpu_asks_for_no_gpu_and_one_machine() -> None:
     assert "--gpus" not in container_flags(cpu=True)
     assert "--gpus all" in container_flags(cpu=False)
-    assert SERVE_OFFER.commercial_type == "POP2-8C-32G"
+    assert SERVE_OFFER.commercial_type == "POP2-HM-8C-64G"
 
 
 def test_the_demo_knows_the_serving_machine_but_only_takes_it_when_asked() -> None:

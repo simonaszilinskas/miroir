@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
+from numpy.typing import NDArray
 from pydantic import ConfigDict, TypeAdapter
 
 from miroir.config import Settings
@@ -241,6 +242,18 @@ def measure_logs() -> str:
         "dmesg 2>&1 | grep -iE 'killed process|out of memory|segfault|general protection' "
         "| tail -n 10"
     )
+
+
+def read_supplied(
+    body: bytes,
+) -> dict[str, tuple[NDArray[np.floating], NDArray[np.floating], float]]:
+    """The supplied queries' vectors, each row its own. `data["a3"]` reads the whole array
+    again each time, and a row of it keeps that copy alive: 807 queries held 24 GB this way."""
+    with np.load(io.BytesIO(body), allow_pickle=False) as data:
+        ids, a7, a3, chroma = data["ids"], data["a7"], data["a3"], data["chroma"]
+    return {
+        str(i): (a7[k].copy(), a3[k].copy(), float(chroma[k])) for k, i in enumerate(ids.tolist())
+    }
 
 
 def spaced[T](items: Sequence[T], count: int) -> list[T]:

@@ -1320,9 +1320,9 @@ def test_the_wake_page_can_name_the_serving_machine(
 ) -> None:
     demo, machine, _ = deploying(settings, monkeypatch, FakeWake())
     plain = function_spec(demo, machine)
-    named = function_spec(demo, machine, "POP2-8C-32G")
+    named = function_spec(demo, machine, "POP2-HM-8C-64G")
     assert plain["environment_variables"]["WAKE_TYPE"] == DEMO_OFFER.commercial_type  # pyright: ignore[reportIndexIssue]
-    assert named["environment_variables"]["WAKE_TYPE"] == "POP2-8C-32G"  # pyright: ignore[reportIndexIssue]
+    assert named["environment_variables"]["WAKE_TYPE"] == "POP2-HM-8C-64G"  # pyright: ignore[reportIndexIssue]
 
 
 def test_demo_destroy_takes_the_function_with_it(

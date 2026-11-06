@@ -26,7 +26,7 @@ from miroir.jobs.bulk import (
     status_key,
 )
 from miroir.jobs.crop_embed import DUMP_NAME, Precision, dump_spec, full_spec
-from miroir.jobs.crop_measure import measure_logs, spaced
+from miroir.jobs.crop_measure import measure_logs, read_supplied, spaced
 from miroir.jobs.dump_lists import (
     FINAL_FAILURES,
     build_lists,
@@ -35,7 +35,7 @@ from miroir.jobs.dump_lists import (
     remove_failed,
 )
 from miroir.jobs.pop_download import Downloader, Item, Pacer, Throttle
-from miroir.jobs.scaleway import MEMORY_OFFERS
+from miroir.jobs.scaleway import MEMORY_OFFERS, InstanceApi
 from miroir.jobs.scw_bulk import death_key, record_death
 from miroir.records.model import Collection, Record
 from miroir.records.store import read_records, write_records
@@ -391,3 +391,46 @@ def test_a_few_queries_spread_over_the_sets() -> None:
     assert spaced(queries, 4) == [0, 25, 50, 75]
     assert spaced(queries, 0) == queries
     assert spaced(queries, 500) == queries
+
+
+def _supplied_body(count: int, width: int) -> bytes:
+    out = io.BytesIO()
+    np.savez(
+        out,
+        ids=np.array([f"q{n}" for n in range(count)]),
+        a7=np.ones((count, 4), np.float32),
+        a3=np.ones((count, width), np.float32),
+        chroma=np.arange(count, dtype=np.float32),
+    )
+    return out.getvalue()
+
+
+def test_supplied_vectors_hold_one_row_each_not_a_copy_of_the_file() -> None:
+    # 807 queries each held a view of its own copy of the array: 24 GB of a 30 MB file.
+    found = read_supplied(_supplied_body(20, 1000))
+    assert sorted(found) == sorted(f"q{n}" for n in range(20))
+    a7, a3, chroma = found["q3"]
+    assert (a7.base, a3.base) == (None, None)
+    assert a3.nbytes == 4000
+    assert chroma == 3.0
+
+
+class _Pages:
+    """An API that answers 100 types a page, as Scaleway does."""
+
+    def __init__(self, count: int) -> None:
+        self.types = {f"T{n}": {"availability": "scarce"} for n in range(count)}
+        self.pages: list[int] = []
+
+    def _call(self, _method: str, _path: str, *, params: dict[str, int]) -> dict[str, object]:
+        page = params.get("page", 1)
+        self.pages.append(page)
+        names = list(self.types)[(page - 1) * 100 : page * 100]
+        return {"servers": {n: self.types[n] for n in names}}
+
+
+def test_stock_reads_every_page_of_the_type_list() -> None:
+    api = _Pages(137)
+    stock = InstanceApi.availability(api, "fr-par-2")  # pyright: ignore[reportArgumentType]
+    assert len(stock) == 137
+    assert api.pages == [1, 2]
