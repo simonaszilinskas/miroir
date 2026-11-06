@@ -16,6 +16,7 @@ from __future__ import annotations
 import io
 import logging
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -27,13 +28,12 @@ from miroir.index.crop_bundle import copy_bundle
 from miroir.jobs.bulk import JobState, JobStatus, status_key
 from miroir.jobs.objects import Bucket, bucket_name, listing, s3_client
 from miroir.parallel import process_map
-from miroir.web.bundle import add_form
+from miroir.web.bundle import add_form, form_for
 from miroir.web.crops import (
     COORDS_FILE,
     SCALE_FILE,
     WHOLE_DIR,
     WHOLE_SCALE_FILE,
-    has_crops,
     pack_rows,
 )
 from miroir.web.engine import A3_FILE, A7_FILE
@@ -41,6 +41,8 @@ from miroir.web.store import A7_SCAN_FILE, A7_SCAN_SCALE_FILE
 from miroir.web.vector_index import A3_INDEX_FILE, CROPS_INDEX_FILE, FORM_FILE, write_form
 
 if TYPE_CHECKING:
+    from types_boto3_s3 import S3Client
+
     from miroir.jobs.scaleway import Machine
     from miroir.jobs.scw_bulk import Launch
     from miroir.jobs.scw_run import Shell
@@ -57,7 +59,51 @@ PACKERS = 12
 #: Threads per index build.
 BUILD_THREADS = 15
 JOB = "cpu-forms"
+READ_TRIES = 6
+READ_PAUSE_S = 5.0
 BUILD_ROOT = "/data"
+
+
+def read_body(s3: S3Client, bucket: str, key: str, *, pause_s: float = READ_PAUSE_S) -> bytes:
+    """An object's bytes. boto3 retries a request, not a body that stops halfway: on
+    2026-11-06 one such read of 7,466 stopped a whole run."""
+    from botocore.exceptions import (  # noqa: PLC0415 (the scaleway extra)
+        ConnectionClosedError,
+        IncompleteReadError,
+        ReadTimeoutError,
+        ResponseStreamingError,
+    )
+
+    stopped = (ReadTimeoutError, ResponseStreamingError, IncompleteReadError, ConnectionClosedError)
+    for attempt in range(READ_TRIES):
+        try:
+            return s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+        except stopped as err:
+            if attempt == READ_TRIES - 1:
+                raise
+            logger.warning("%s: %s, trying again", key, type(err).__name__)
+            time.sleep(pause_s * (attempt + 1))
+    msg = "READ_TRIES must be at least 1"
+    raise AssertionError(msg)
+
+
+def npy_rows(start: bytes) -> int:
+    """The row count of a `.npy` file, from its first bytes."""
+    stream = io.BytesIO(start)
+    version = np.lib.format.read_magic(stream)
+    read = np.lib.format.read_array_header_1_0
+    if version != (1, 0):
+        read = np.lib.format.read_array_header_2_0
+    return int(read(stream)[0][0])
+
+
+def made_already(stored: Mapping[str, int], target: str) -> bool:
+    """Every index is up. An object appears only once whole, so one that is there is whole."""
+    return all(stored.get(f"{target}/{name}", 0) > 0 for name in MADE)
+
+
+def _rows_of(s3: S3Client, bucket: str, key: str) -> int:
+    return npy_rows(s3.get_object(Bucket=bucket, Key=key, Range="bytes=0-255")["Body"].read())
 
 
 def pack_piece(data: bytes) -> bytes:
@@ -82,8 +128,7 @@ class PackJob:
 def _pack(job: PackJob) -> int:
     s3 = s3_client(job.settings, 2)
     bucket = bucket_name(job.settings, Bucket.INDEX)
-    body = s3.get_object(Bucket=bucket, Key=f"{job.source}/{WHOLE_DIR}/{job.name}")["Body"].read()
-    packed = pack_piece(body)
+    packed = pack_piece(read_body(s3, bucket, f"{job.source}/{WHOLE_DIR}/{job.name}"))
     s3.put_object(Bucket=bucket, Key=f"{job.target}/{WHOLE_DIR}/{job.name}", Body=packed)
     return len(packed)
 
@@ -124,14 +169,22 @@ def build_forms(settings: Settings, source: str, work: Path) -> JobStatus:
         step(done=1, note="the int8 scan and the indexes")
         work.mkdir(parents=True, exist_ok=True)
         stored = {s.key.removeprefix(f"{source}/") for s in listing(s3, index, f"{source}/")}
-        for name in NEEDED:
-            if name in stored:
-                s3.download_file(index, f"{source}/{name}", str(work / name))
-        form = add_form(work, threads=BUILD_THREADS)
-        for name in MADE:
-            if (work / name).exists():
-                s3.upload_file(str(work / name), index, f"{target}/{name}")
-        if has_crops(work):
+        if COORDS_FILE in stored and made_already(
+            {s.key: s.size for s in listing(s3, index, f"{target}/") if WHOLE_DIR not in s.key},
+            target,
+        ):
+            rows = _rows_of(s3, index, f"{source}/{A7_FILE}")
+            form = form_for(rows, _rows_of(s3, index, f"{source}/{COORDS_FILE}"))
+            logger.info("the indexes are up already: %s", form)
+        else:
+            for name in NEEDED:
+                if name in stored:
+                    s3.download_file(index, f"{source}/{name}", str(work / name))
+            form = add_form(work, threads=BUILD_THREADS)
+            for name in MADE:
+                if (work / name).exists():
+                    s3.upload_file(str(work / name), index, f"{target}/{name}")
+        if COORDS_FILE in stored:
             step(done=2, note="whole crops in 4 bits")
             packed = pack_whole(settings, source, target)
             logger.info("%d pieces packed", packed)

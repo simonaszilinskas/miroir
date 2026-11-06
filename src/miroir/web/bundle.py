@@ -489,13 +489,17 @@ def add_form(
     a3 = np.load(folder / A3_FILE, mmap_mode="r")
     _index_of(a3, a3_spec, folder / A3_INDEX_FILE, threads)
     crops = 0
-    crops_nprobe = 0
     if has_crops(folder):
         coords = np.load(folder / COORDS_FILE, mmap_mode="r")
         crops = int(coords.shape[0])
         spec = factory(crops, CROPS_PER_LIST, crops_code)
         _index_of(coords, spec, folder / CROPS_INDEX_FILE, threads)
-        crops_nprobe = _nprobe(lists_for(crops, CROPS_PER_LIST))
+    return form_for(rows, crops, shortlist)
+
+
+def form_for(rows: int, crops: int, shortlist: int = FORM_SHORTLIST) -> BundleForm:
+    """How a bundle of `rows` images and `crops` crops reads its indexes."""
+    crops_nprobe = _nprobe(lists_for(crops, CROPS_PER_LIST)) if crops else 0
     return BundleForm(_nprobe(lists_for(rows, IMAGES_PER_LIST)), crops_nprobe, shortlist, crops)
 
 

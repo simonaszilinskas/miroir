@@ -54,6 +54,10 @@ def endpoint(settings: Settings) -> str:
     return f"https://s3.{settings.scw_region}.scw.cloud"
 
 
+#: Seconds of silence from Object Storage before a read gives up (boto3's default is 60).
+READ_TIMEOUT_S = 180
+
+
 def s3_client(settings: Settings, connections: int = TRANSFERS) -> S3Client:
     """A boto3 client for the project's region, `connections` requests at once. Keys come
     from the settings, never the shell."""
@@ -71,6 +75,7 @@ def s3_client(settings: Settings, connections: int = TRANSFERS) -> S3Client:
         request_checksum_calculation="when_required",
         response_checksum_validation="when_required",
         retries={"max_attempts": 12, "mode": "standard"},
+        read_timeout=READ_TIMEOUT_S,
     )
     return boto3.client(  # pyright: ignore[reportUnknownMemberType]
         "s3",
