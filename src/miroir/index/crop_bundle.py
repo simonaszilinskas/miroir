@@ -223,15 +223,22 @@ def build_full_crops(settings: Settings) -> dict[str, int]:
     coordinates. Uses the two crop runs' pieces with the rule of `pop-all-crops`."""
     from miroir.index.pop_all import IMAGE_FILES, POP_FULL  # noqa: PLC0415
     from miroir.jobs.crop_embed import DUMP_NAME, FULL_NAME  # noqa: PLC0415
+    from miroir.jobs.objects import Bucket, bucket_name, s3_client  # noqa: PLC0415
 
-    ids = (settings.web_index_dir(POP_FULL.name) / "ids.txt").read_text(encoding="utf-8").split()
+    s3 = s3_client(settings)
+    index = bucket_name(settings, Bucket.INDEX)
+    ids_body = s3.get_object(Bucket=index, Key=f"{POP_FULL.name}/ids.txt")["Body"].read()
+    files = settings.data_root / IMAGE_FILES
+    if not files.exists():  # a rerun that skipped the bundle read no inputs
+        files.parent.mkdir(parents=True, exist_ok=True)
+        s3.download_file(index, f"{POP_FULL.inputs}/{IMAGE_FILES}", str(files))
     return _crop_bundle(
         settings,
         source=POP_FULL.name,
         name=FULL_CROPS,
         jobs=(FULL_NAME, DUMP_NAME),
-        ids=ids,
-        files=settings.data_root / IMAGE_FILES,
+        ids=ids_body.decode().split(),
+        files=files,
         dims=FULL_CROP_DIMS,
         rule=full_rule(settings),
     )

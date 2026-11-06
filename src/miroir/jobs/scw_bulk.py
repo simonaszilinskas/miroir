@@ -410,7 +410,7 @@ def index_launch(settings: Settings, build: Build) -> Launch:
         )
 
     return Launch(
-        job=build.job,
+        job=build.whole_job,
         shards=(0,),
         start=start,
         alive="pgrep -fc 'miroir scw [b]uild-pop-index' || true",

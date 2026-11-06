@@ -91,6 +91,11 @@ class Build:
         return "pop-index" if self.name == "pop-all" else f"{self.name}-index"
 
     @property
+    def whole_job(self) -> str:
+        """What the Mac waits for: `pop-full` goes on after its bundle is sent."""
+        return self.job if self.name == "pop-all" else f"{self.name}-all"
+
+    @property
     def coverage_key(self) -> str:
         return f"coverage/{self.name}.json"
 

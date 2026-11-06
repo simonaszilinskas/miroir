@@ -5,18 +5,26 @@ from __future__ import annotations
 import io
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import httpx
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from botocore.exceptions import ClientError
 
-from miroir.cli.scw import scw_build_pop_index
 from miroir.config import POP_ASSET_HOST, Settings
-from miroir.index import cpu_forms, crop_bundle, pop_all
+from miroir.index import full_build, pop_all
 from miroir.index.pop_all import build_offers, gather_pieces
-from miroir.jobs.bulk import DUMP_VECTORS_ROOT, embed_job, piece_key
+from miroir.jobs.bulk import (
+    DUMP_VECTORS_ROOT,
+    JobState,
+    JobStatus,
+    embed_job,
+    piece_key,
+    status_key,
+)
 from miroir.jobs.crop_embed import DUMP_NAME, Precision, dump_spec, full_spec
 from miroir.jobs.dump_lists import (
     FINAL_FAILURES,
@@ -244,24 +252,6 @@ def test_vectors_gather_from_every_root_and_a_missing_piece_is_no_error(tmp_path
     assert sorted(rows.values()) == [0, 1, 2]
 
 
-def test_the_full_build_makes_the_crops_then_the_serving_form(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    calls: list[str] = []
-    monkeypatch.setattr(pop_all, "build_on_machine", lambda *_a: calls.append("bundle"))
-    monkeypatch.setattr(crop_bundle, "build_full_crops", lambda _s: calls.append("crops"))
-
-    def forms(_settings: Settings, source: str, work: Path) -> None:
-        calls.append(f"forms {source} {work.name}")
-
-    monkeypatch.setattr(cpu_forms, "build_forms", forms)
-    scw_build_pop_index(tmp_path, "pop-full")
-    assert calls == ["bundle", "crops", "forms pop-full-crops forms"]
-    calls.clear()
-    scw_build_pop_index(tmp_path, "pop-all")
-    assert calls == ["bundle"]
-
-
 def test_a_refusal_seen_twice_is_final_and_a_dropped_connection_is_not() -> None:
     assert "http_403" in FINAL_FAILURES
     assert "connection" not in FINAL_FAILURES
@@ -280,3 +270,78 @@ def test_pop_full_gets_the_larger_disk_and_pop_all_keeps_its_own() -> None:
 def test_only_pop_full_may_lose_a_query_whose_photo_fails() -> None:
     assert INDEXES["pop-full"].query_photos_may_fail
     assert not INDEXES["pop-all"].query_photos_may_fail
+
+
+class _Status:
+    """A bucket holding status files."""
+
+    def __init__(self, stored: dict[str, str] | None = None) -> None:
+        self.stored = stored or {}
+
+    def get_object(self, **kw: str) -> dict[str, io.BytesIO]:
+        if kw["Key"] not in self.stored:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        return {"Body": io.BytesIO(self.stored[kw["Key"]].encode())}
+
+    def put_object(self, **kw: Any) -> None:
+        self.stored[kw["Key"]] = kw["Body"].decode()
+
+
+def _full_build(
+    monkeypatch: pytest.MonkeyPatch, bucket: _Status, *, crops_fail: bool = False
+) -> list[str]:
+    calls: list[str] = []
+
+    def crops(_settings: Settings) -> None:
+        calls.append(f"crops, status {sorted(bucket.stored)}")
+        if crops_fail:
+            msg = "no room"
+            raise OSError(msg)
+
+    def forms(_settings: Settings, source: str, work: Path) -> None:
+        calls.append(f"forms {source} {work.name}")
+
+    monkeypatch.setattr(full_build, "s3_client", lambda _s: bucket)
+    monkeypatch.setattr(full_build, "bucket_name", lambda _s, _b: "images")
+    monkeypatch.setattr(full_build, "build_on_machine", lambda *_a: calls.append("bundle"))
+    monkeypatch.setattr(full_build, "build_full_crops", crops)
+    monkeypatch.setattr(full_build, "build_forms", forms)
+    return calls
+
+
+def test_the_machine_lives_until_the_crops_and_the_form_are_done(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, tmp_path: Path
+) -> None:
+    bucket = _Status()
+    calls = _full_build(monkeypatch, bucket)
+    full_build.build_full(settings, tmp_path)
+    assert calls == ["bundle", "crops, status []", "forms pop-full-crops forms"]
+    final = JobStatus.from_json(bucket.stored[status_key(pop_all.POP_FULL.whole_job, 0)])
+    assert final.state is JobState.DONE
+
+
+def test_the_launch_waits_for_the_whole_job_not_the_bundle() -> None:
+    assert pop_all.POP_FULL.whole_job != pop_all.POP_FULL.job
+    assert pop_all.POP_ALL.whole_job == pop_all.POP_ALL.job
+
+
+def test_a_rerun_skips_a_bundle_already_sent(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, tmp_path: Path
+) -> None:
+    done = JobStatus(pop_all.POP_FULL.job, 0, 1, state=JobState.DONE).to_json()
+    bucket = _Status({status_key(pop_all.POP_FULL.job, 0): done})
+    calls = _full_build(monkeypatch, bucket)
+    full_build.build_full(settings, tmp_path)
+    assert "bundle" not in calls
+    assert len(calls) == 2
+
+
+def test_a_failed_full_build_says_so_and_raises(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, tmp_path: Path
+) -> None:
+    bucket = _Status()
+    _full_build(monkeypatch, bucket, crops_fail=True)
+    with pytest.raises(OSError, match="no room"):
+        full_build.build_full(settings, tmp_path)
+    final = JobStatus.from_json(bucket.stored[status_key(pop_all.POP_FULL.whole_job, 0)])
+    assert final.state is JobState.FAILED
