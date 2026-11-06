@@ -15,7 +15,7 @@ import pytest
 from miroir.cli.scw import scw_build_pop_index
 from miroir.config import POP_ASSET_HOST, Settings
 from miroir.index import cpu_forms, crop_bundle, pop_all
-from miroir.index.pop_all import gather_pieces
+from miroir.index.pop_all import build_offers, gather_pieces
 from miroir.jobs.bulk import DUMP_VECTORS_ROOT, embed_job, piece_key
 from miroir.jobs.crop_embed import DUMP_NAME, Precision, dump_spec, full_spec
 from miroir.jobs.dump_lists import (
@@ -26,6 +26,7 @@ from miroir.jobs.dump_lists import (
     remove_failed,
 )
 from miroir.jobs.pop_download import Downloader, Item, Pacer, Throttle
+from miroir.jobs.scaleway import MEMORY_OFFERS
 from miroir.records.model import Collection, Record
 from miroir.records.store import read_records, write_records
 from tests.helpers import FIXTURE_EXPORTS
@@ -268,3 +269,8 @@ def test_a_refusal_seen_twice_is_final_and_a_dropped_connection_is_not() -> None
 def test_the_second_pass_takes_what_the_first_pieces_missed() -> None:
     late = files_left(stored={"old", "early", "late"}, embedded={"old"}, in_pieces={"early"})
     assert late == ["late"]
+
+
+def test_pop_full_gets_the_larger_disk_and_pop_all_keeps_its_own() -> None:
+    assert {o.root_gb for o in build_offers(pop_all.POP_FULL)} == {pop_all.FULL_DISK_GB}
+    assert build_offers(pop_all.POP_ALL) == MEMORY_OFFERS

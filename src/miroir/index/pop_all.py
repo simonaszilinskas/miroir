@@ -55,6 +55,8 @@ from miroir.records.store import write_table
 if TYPE_CHECKING:
     from types_boto3_s3 import S3Client
 
+    from miroir.jobs.scaleway import Offer
+
 logger = logging.getLogger(__name__)
 
 A7_OPTION = "A7-embeddinggemma-2-512"
@@ -101,6 +103,7 @@ POP_FULL = Build(
     "pop-full", "inputs-pop-full", (VECTORS_ROOT, DUMP_VECTORS_ROOT, f"{DUMP_VECTORS_ROOT}-2")
 )
 BUILDS = {b.name: b for b in (POP_ALL, POP_FULL)}
+FULL_DISK_GB = 500
 INDEX = POP_ALL.name
 
 
@@ -382,6 +385,15 @@ def build_on_machine(settings: Settings, work: Path, build: Build = POP_ALL) -> 
     return status
 
 
+def build_offers(build: Build) -> tuple[Offer, ...]:
+    """`pop-full` holds about 225 GB at once on the machine: too near the usual 300 GB."""
+    from miroir.jobs.scaleway import MEMORY_OFFERS  # noqa: PLC0415
+
+    if build is POP_ALL:
+        return MEMORY_OFFERS
+    return tuple(replace(o, root_gb=FULL_DISK_GB) for o in MEMORY_OFFERS)
+
+
 def run_pop_index(
     settings: Settings, *, max_hours: float, build: Build = POP_ALL
 ) -> list[JobStatus]:
@@ -389,7 +401,6 @@ def run_pop_index(
     vectors must be in the images bucket (`pop-download`, `pop-embed`). `pop-all` reads the
     merged tables, `pop-full` the dump's."""
     from miroir.jobs.objects import s3_client  # noqa: PLC0415
-    from miroir.jobs.scaleway import MEMORY_OFFERS  # noqa: PLC0415
     from miroir.jobs.scw_bulk import index_launch, run_unattended  # noqa: PLC0415
 
     if build is POP_ALL:
@@ -406,7 +417,7 @@ def run_pop_index(
     return run_unattended(
         settings,
         index_launch(settings, build),
-        offers=MEMORY_OFFERS,
+        offers=build_offers(build),
         max_hours=max_hours,
         purpose=build.job,
         poll_s=120.0,
