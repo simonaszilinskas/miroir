@@ -221,6 +221,8 @@ class DemoState:
     """The start of a session the wake page started and the ledger does not hold yet."""
     wake_url: str | None = None
     """The wake function's address, once `demo wake` made it: `settle` then reads its journal."""
+    old_crops_volume: str | None = None
+    """The volume of the bundle served before, kept so the site can go back to it."""
 
 
 def read_state(path: Path) -> DemoState:
@@ -245,6 +247,7 @@ def read_state(path: Path) -> DemoState:
         None if paid is None else float(paid),
         None if waking is None else float(waking),
         None if wake_url is None else str(wake_url),
+        None if raw.get("old_crops_volume") is None else str(raw.get("old_crops_volume")),
     )
 
 
@@ -739,15 +742,52 @@ def served(demo: Demo, index: str) -> None:
     write_state(demo.state_path, replace(read_state(demo.state_path), index=index))
 
 
-def add_crops(demo: Demo, machine: DemoMachine, shell: Shell, index: str, gb: int) -> DemoState:
+def add_crops(
+    demo: Demo,
+    machine: DemoMachine,
+    shell: Shell,
+    index: str,
+    gb: int,
+    *,
+    new_volume: bool = False,
+    go_back: bool = False,
+) -> DemoState:
     """Give the demo machine the volume for `index`'s whole crop vectors (`crop_volume`),
     once: made and attached the first time, mounted again otherwise. The storage is settled
-    first, so the ledger bills the new volume only from now."""
+    first, so the ledger bills the new volume only from now.
+
+    `new_volume` swaps bundles without touching the one served: a second volume holds all of
+    `index`, since the root disk has no room for both, and the old bundle stays on its disks.
+    `go_back` mounts the old volume again and keeps the new one, for the way forward."""
     from miroir.jobs.crop_volume import add_crop_volume, mount_point, mount_script  # noqa: PLC0415
 
     state = demo.settle(machine)
     mount = mount_point(f"{ROOT}/web-index", index)
-    if state.crops_volume is None:
+    if new_volume:
+        if state.old_crops_volume is not None:
+            msg = f"{state.old_crops_volume} is already kept: delete it before a third volume"
+            raise ValueError(msg)
+        volume = add_crop_volume(
+            demo.api, shell, zone=machine.zone, server_id=machine.server_id,
+            mount=f"{ROOT}/web-index/{index}", name=f"{DEMO_NAME}-bundle", gb=gb,
+        )  # fmt: skip
+        state = replace(
+            state,
+            crops_volume=volume,
+            old_crops_volume=state.crops_volume,
+            extra_gb=state.extra_gb + gb,
+        )
+        write_state(demo.state_path, state)
+    elif go_back:
+        if state.old_crops_volume is None or state.crops_volume is None:
+            msg = "no old volume to go back to"
+            raise ValueError(msg)
+        shell.run(mount_script(state.old_crops_volume, mount), timeout=600)
+        state = replace(
+            state, crops_volume=state.old_crops_volume, old_crops_volume=state.crops_volume
+        )
+        write_state(demo.state_path, state)
+    elif state.crops_volume is None:
         volume = add_crop_volume(
             demo.api, shell, zone=machine.zone, server_id=machine.server_id, mount=mount,
             name=f"{DEMO_NAME}-crops", gb=gb,

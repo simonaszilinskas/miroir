@@ -14,6 +14,7 @@ Used on the Mac (bucket creation, index upload) and on the machine (`miroir.remo
 
 from __future__ import annotations
 
+import errno
 import logging
 import time
 from collections.abc import Callable, Iterable, Iterator
@@ -172,7 +173,12 @@ def link_siblings(client: S3Client, bucket: str, root: Path, prefix: str) -> int
             if _same(source, item.size):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.unlink(missing_ok=True)
-                path.hardlink_to(source)
+                try:
+                    path.hardlink_to(source)
+                except OSError as err:
+                    if err.errno != errno.EXDEV:
+                        raise
+                    continue  # the bundle has a disk of its own: this file comes down
                 linked += 1
                 break
     logger.info("%s: %d files linked from %s", prefix, linked, [s.name for s in siblings])

@@ -86,6 +86,13 @@ def demo_install(index: DemoIndex = DEMO_INDEX) -> None:
 def demo_crops(
     index: DemoIndex = "pop-all-crops",
     gb: Annotated[int, typer.Option(help="Size of the volume for the whole crop vectors.")] = 200,
+    *,
+    new_volume: Annotated[
+        bool, typer.Option(help="A second volume for all of this bundle; the old one stays.")
+    ] = False,
+    go_back: Annotated[
+        bool, typer.Option(help="Mount the volume kept by --new-volume again.")
+    ] = False,
 ) -> None:
     """Serve a bundle with crops on the running demo machine: a Block Storage volume for its
     whole crop vectors (made, attached and mounted the first time, about €19 a month), then
@@ -93,20 +100,24 @@ def demo_crops(
     from miroir.jobs.demo import add_crops, reinstall  # noqa: PLC0415
 
     demo, machine, shell = _need_running()
-    state = add_crops(demo, machine, shell, index, gb)
+    state = add_crops(demo, machine, shell, index, gb, new_volume=new_volume, go_back=go_back)
     typer.echo(f"crop volume {state.crops_volume} ({state.extra_gb} GB) mounted")
     waited = reinstall(demo, machine, shell, index)
     typer.echo(f"site up at {machine.url} with {index} ({waited:.0f} s to load)")
 
 
 @app.command("wake")
-def demo_wake() -> None:
+def demo_wake(
+    kind: Annotated[
+        str | None, typer.Option("--type", help="Machine type the page wakes, e.g. POP2-8C-32G.")
+    ] = None,
+) -> None:
     """Make or refresh the wake page, a Serverless Function: its code, the password, the keys
     and the budget. Run it again after a code change or a new password. 3 min."""
     from miroir.jobs.wake import FunctionsApi, deploy_wake  # noqa: PLC0415
 
     demo, machine = _need_demo()
-    url = deploy_wake(demo, machine, FunctionsApi(demo.settings))
+    url = deploy_wake(demo, machine, FunctionsApi(demo.settings), kind=kind)
     typer.echo(f"wake page at {url}")
     typer.echo(f"at rest, with the demo machine: {_month_at_rest(demo)}")
 

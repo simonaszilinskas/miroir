@@ -69,6 +69,7 @@ from miroir.jobs.wake import (
     FunctionsApi,
     art_names,
     deploy_wake,
+    function_spec,
     prepare_art,
     remove_wake,
     remove_wake_machine,
@@ -1308,10 +1309,20 @@ def test_the_works_come_from_the_images_bucket(settings: Settings) -> None:
 def test_demo_wake_prints_the_address(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
     demo, machine, _ = deploying(settings, monkeypatch, FakeWake())
     monkeypatch.setattr(cli_demo, "_need_demo", lambda: (demo, machine))
-    monkeypatch.setattr(wake_jobs, "deploy_wake", lambda *_: f"https://{DOMAIN}")
+    monkeypatch.setattr(wake_jobs, "deploy_wake", lambda *_, **__: f"https://{DOMAIN}")
     done = CliRunner().invoke(cli_demo.app, ["wake"])
     assert done.exit_code == 0, done.output
     assert f"wake page at https://{DOMAIN}" in done.output
+
+
+def test_the_wake_page_can_name_the_serving_machine(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demo, machine, _ = deploying(settings, monkeypatch, FakeWake())
+    plain = function_spec(demo, machine)
+    named = function_spec(demo, machine, "POP2-8C-32G")
+    assert plain["environment_variables"]["WAKE_TYPE"] == DEMO_OFFER.commercial_type  # pyright: ignore[reportIndexIssue]
+    assert named["environment_variables"]["WAKE_TYPE"] == "POP2-8C-32G"  # pyright: ignore[reportIndexIssue]
 
 
 def test_demo_destroy_takes_the_function_with_it(

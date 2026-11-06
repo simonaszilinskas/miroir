@@ -3,8 +3,11 @@ tables (no network)."""
 
 from __future__ import annotations
 
+import errno
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import numpy as np
 import pytest
@@ -42,7 +45,14 @@ from miroir.jobs.crop_embed import (
 )
 from miroir.jobs.crop_measure import MeasureOut, QueryRanks, measure_queries, summarize
 from miroir.jobs.crop_volume import mount_point, mount_script
-from miroir.jobs.demo import DemoState, read_state, rest_eur_per_hour, write_state
+from miroir.jobs.demo import (
+    DemoMachine,
+    DemoState,
+    add_crops,
+    read_state,
+    rest_eur_per_hour,
+    write_state,
+)
 from miroir.jobs.objects import link_siblings
 from miroir.jobs.scaleway import Offer
 from miroir.web.crops import (
@@ -428,3 +438,84 @@ def test_docker_waits_for_the_crop_volume_at_boot_but_starts_without_it() -> Non
     assert "Wants=" in script  # without the volume Docker still starts: the watcher must run
     assert "After=" in script
     assert "Requires" not in script
+
+
+def test_a_file_on_another_disk_is_fetched_not_linked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "old").mkdir()
+    (tmp_path / "old" / "crops.json").write_bytes(b"12345")
+    s3 = _S3({"new/crops.json": 5})
+
+    def other_disk(_self: Path, _source: Path) -> None:
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    monkeypatch.setattr(Path, "hardlink_to", other_disk)
+    assert link_siblings(s3, "b", tmp_path, "new/") == 0  # pyright: ignore[reportArgumentType]
+
+
+class _Volumes:
+    def __init__(self) -> None:
+        self.made: list[int] = []
+
+    def create_block_volume(self, _zone: str, _name: str, gb: int, _tags: object) -> str:
+        self.made.append(gb)
+        return "vol-new"
+
+    def attach_block_volume(self, _zone: str, _server: str, _volume: str) -> None:
+        pass
+
+
+class _Shell:
+    def __init__(self) -> None:
+        self.scripts: list[str] = []
+
+    def run(self, script: str, **_kw: object) -> str:
+        self.scripts.append(script)
+        return ""
+
+
+class _Demo:
+    def __init__(self, path: Path, state: DemoState) -> None:
+        self.state_path = path
+        self.api = _Volumes()
+        self.state = state
+
+    def settle(self, _machine: object) -> DemoState:
+        return self.state
+
+
+def _machine() -> DemoMachine:
+    return cast("DemoMachine", SimpleNamespace(zone="fr-par-2", server_id="s"))
+
+
+def test_a_new_volume_holds_the_whole_bundle_and_leaves_the_old_one(tmp_path: Path) -> None:
+    demo = _Demo(tmp_path / "s.json", DemoState(crops_volume="vol-old", extra_gb=200))
+    shell = _Shell()
+    state = add_crops(demo, _machine(), shell, "new-cpu", 250, new_volume=True)  # pyright: ignore[reportArgumentType]
+    assert state.crops_volume == "vol-new"
+    assert state.old_crops_volume == "vol-old"
+    assert state.extra_gb == 450  # both are billed until the old one goes
+    assert demo.api.made == [250]
+    assert "web-index/new-cpu\n" in shell.scripts[0] or "web-index/new-cpu " in shell.scripts[0]
+    assert "crops_whole" not in shell.scripts[0]
+    assert read_state(demo.state_path).old_crops_volume == "vol-old"
+
+
+def test_going_back_mounts_the_old_volume_and_keeps_the_new(tmp_path: Path) -> None:
+    before = DemoState(crops_volume="vol-new", old_crops_volume="vol-old", extra_gb=450)
+    demo = _Demo(tmp_path / "s.json", before)
+    shell = _Shell()
+    state = add_crops(demo, _machine(), shell, "pop-all-crops", 200, go_back=True)  # pyright: ignore[reportArgumentType]
+    assert (state.crops_volume, state.old_crops_volume) == ("vol-old", "vol-new")
+    assert not demo.api.made
+    assert "pop-all-crops/crops_whole" in shell.scripts[0]
+    assert "vol-old" in shell.scripts[0]
+    assert state.extra_gb == 450
+
+
+def test_a_third_volume_is_refused_while_an_old_one_is_kept(tmp_path: Path) -> None:
+    state = DemoState(crops_volume="vol-new", old_crops_volume="vol-old", extra_gb=450)
+    demo = _Demo(tmp_path / "s.json", state)
+    with pytest.raises(ValueError, match="already"):
+        add_crops(demo, _machine(), _Shell(), "x", 250, new_volume=True)  # pyright: ignore[reportArgumentType]
