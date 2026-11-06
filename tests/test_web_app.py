@@ -8,11 +8,12 @@ import io
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Iterator
-from dataclasses import asdict
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image as PILImage
@@ -24,6 +25,7 @@ from miroir.web import app as app_module
 from miroir.web import auth
 from miroir.web.app import create_app
 from miroir.web.bundle import MANIFEST_FILE
+from miroir.web.catalog import display_url
 from miroir.web.chat import ChatService
 from miroir.web.engine import SearchRequest, SearchResponse
 from miroir.web.fake import LocalBackend
@@ -678,3 +680,62 @@ def test_a_photo_field_has_a_length_cap(client: TestClient, path: str) -> None:
     login(client)
     body = {"image": "A" * (app_module.MAX_PHOTO_CHARS + 4)}
     assert client.post(path, json=body).status_code == 422
+
+
+def _plain_http_app(
+    tmp_path: Path, fetch: Callable[[str], Awaitable[bytes]]
+) -> tuple[TestClient, str]:
+    """A site with one image on a host that has no https (`www2.culture.gouv.fr`)."""
+    engine, _ = h.engine(building=False)
+    image = engine.catalog.images[0]
+    plain = replace(image, url="http://www2.culture.gouv.fr/Wave/a.jpg")
+    engine.catalog.images = (plain, *engine.catalog.images[1:])
+    app = create_app(
+        catalog=engine.catalog,
+        backend=LocalBackend(engine),
+        password=PASSWORD,
+        session_key=b"k" * 32,
+        secure_cookies=False,
+        fetch=fetch,
+        ui_dir=built_page(tmp_path / "ui"),
+    )
+    return TestClient(app), image.image_id
+
+
+def test_a_photo_on_a_plain_http_host_passes_through_the_site(tmp_path: Path) -> None:
+    asked: list[str] = []
+
+    async def fetch(url: str) -> bytes:
+        asked.append(url)
+        return b"jpeg"
+
+    client, image_id = _plain_http_app(tmp_path, fetch)
+    assert client.get(f"/api/photo/{image_id}").status_code == 401
+    login(client)
+    answer = client.get(f"/api/photo/{image_id}")
+    assert answer.status_code == 200
+    assert answer.headers["content-type"] == "image/jpeg"
+    assert answer.content == b"jpeg"
+    assert asked == ["http://www2.culture.gouv.fr/Wave/a.jpg"]
+
+
+def test_the_photo_route_opens_no_other_address(tmp_path: Path) -> None:
+    client, _ = _plain_http_app(tmp_path, _fake_fetch)
+    login(client)
+    assert client.get("/api/photo/not-an-image").status_code == 404
+    other = cast("FastAPI", client.app).state.site.catalog.images[1].image_id
+    assert client.get(f"/api/photo/{other}").status_code == 404
+
+
+def test_a_photo_the_host_no_longer_serves_is_a_404(tmp_path: Path) -> None:
+    async def fetch(url: str) -> bytes:
+        raise httpx.ConnectError(url)
+
+    client, image_id = _plain_http_app(tmp_path, fetch)
+    login(client)
+    assert client.get(f"/api/photo/{image_id}").status_code == 404
+
+
+def test_a_card_never_points_a_browser_at_plain_http() -> None:
+    image = replace(h.image("a", "e", "r"), url="http://www2.culture.gouv.fr/Wave/a.jpg")
+    assert display_url(image, 400) == f"/api/photo/{image.image_id}"
