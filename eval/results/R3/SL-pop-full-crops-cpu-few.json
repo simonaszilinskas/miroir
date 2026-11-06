@@ -1,0 +1,160 @@
+{
+  "index": "pop-full-crops-cpu",
+  "gpu": "cpu",
+  "sets": {
+    "T1": {
+      "queries": 4.0,
+      "hit@1 off": 50.0,
+      "hit@1 on": 50.0,
+      "hit@1 on_few": 50.0,
+      "hit@10 off": 50.0,
+      "hit@10 on": 50.0,
+      "hit@10 on_few": 50.0,
+      "first lost": 0.0,
+      "first gained": 0.0,
+      "median ms off": 2726.4,
+      "median ms on": 2847.4,
+      "median crops ms": 813.5,
+      "median few crops ms": 561.4
+    },
+    "T2": {
+      "queries": 12.0,
+      "hit@1 off": 41.7,
+      "hit@1 on": 33.3,
+      "hit@1 on_few": 33.3,
+      "hit@10 off": 50.0,
+      "hit@10 on": 50.0,
+      "hit@10 on_few": 50.0,
+      "first lost": 1.0,
+      "first gained": 0.0,
+      "median ms off": 3975.8,
+      "median ms on": 2887.7,
+      "median crops ms": 742.4,
+      "median few crops ms": 541.2
+    },
+    "T2b": {
+      "queries": 7.0,
+      "hit@1 off": 85.7,
+      "hit@1 on": 85.7,
+      "hit@1 on_few": 85.7,
+      "hit@10 off": 85.7,
+      "hit@10 on": 85.7,
+      "hit@10 on_few": 85.7,
+      "first lost": 0.0,
+      "first gained": 0.0,
+      "median ms off": 3140.9,
+      "median ms on": 2659.4,
+      "median crops ms": 591.3,
+      "median few crops ms": 525.1
+    },
+    "T3": {
+      "queries": 2.0,
+      "hit@1 off": 50.0,
+      "hit@1 on": 50.0,
+      "hit@1 on_few": 50.0,
+      "hit@10 off": 100.0,
+      "hit@10 on": 100.0,
+      "hit@10 on_few": 100.0,
+      "first lost": 0.0,
+      "first gained": 0.0,
+      "median ms off": 4102.3,
+      "median ms on": 2961.4,
+      "median crops ms": 665.0,
+      "median few crops ms": 544.0
+    },
+    "T5": {
+      "queries": 11.0,
+      "hit@1 off": 18.2,
+      "hit@1 on": 18.2,
+      "hit@1 on_few": 18.2,
+      "hit@10 off": 54.5,
+      "hit@10 on": 45.5,
+      "hit@10 on_few": 45.5,
+      "first lost": 0.0,
+      "first gained": 0.0,
+      "median ms off": 2656.7,
+      "median ms on": 2768.7,
+      "median crops ms": 650.8,
+      "median few crops ms": 516.9
+    },
+    "PARTS": {
+      "queries": 4.0,
+      "hit@1 off": 75.0,
+      "hit@1 on": 75.0,
+      "hit@1 on_few": 75.0,
+      "hit@10 off": 75.0,
+      "hit@10 on": 100.0,
+      "hit@10 on_few": 100.0,
+      "first lost": 0.0,
+      "first gained": 0.0,
+      "median ms off": 3859.4,
+      "median ms on": 2757.4,
+      "median crops ms": 621.7,
+      "median few crops ms": 533.3
+    }
+  },
+  "photo_search_ms": {
+    "off": [
+      6684.1,
+      6633.6,
+      6626.6,
+      6628.2,
+      6635.0,
+      6637.7,
+      6591.3,
+      6593.5,
+      6590.7
+    ],
+    "on": [
+      7470.7,
+      7195.6,
+      7241.1,
+      7292.9,
+      7434.4,
+      7254.0,
+      7203.5,
+      7212.6,
+      7296.9
+    ],
+    "four_at_once": [
+      25190.9,
+      25287.6,
+      25317.4,
+      25346.6
+    ],
+    "print_alone": [
+      7176.7
+    ],
+    "print_two_at_once": [
+      13278.7,
+      13303.5
+    ]
+  },
+  "memory_gb": {
+    "models": 4.97,
+    "catalog": 24.05,
+    "indexes": 24.07,
+    "loaded": 25.01,
+    "supplied_vectors": 25.01,
+    "first_a7_scan": 25.01,
+    "first_faiss_images": 25.02,
+    "first_crops": 25.02,
+    "photo_with_models": 25.36,
+    "print_two_at_once": 25.42,
+    "gpu_max_allocated": 0.0,
+    "host_max_rss": 27.64
+  },
+  "skipped": [
+    "T1-9c97b9c973bf8098",
+    "T5-2ae88fcfbc988801",
+    "T5-6f0d26e9c3e8fceb",
+    "T5-785cebdc09b454f4",
+    "T5-84dd20ffe9143584",
+    "T5-8781487028130172",
+    "T5-a17bb3e4f3609f31",
+    "T5-a446b8db965dd497",
+    "T5-c8bdb574168b6b12",
+    "T5-fabfe4f83b6fd4c7"
+  ],
+  "vet_ranks": {}
+}

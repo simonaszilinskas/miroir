@@ -95,7 +95,9 @@ def run_crop_measure(  # noqa: PLR0915 (one run, step by step)
         report(note=f"searching; memory {_memory()}", total=len(queries))
         full = engine.crops
         few = replace(full, rule=replace(full.rule, rescore=FEW))
-        variants = {"off": None, "on": full, "few": few}
+        variants = {"off": None, "on": full}
+        if full.rule.rescore != FEW:  # else "few" would search the same again
+            variants["few"] = few
         ranks: list[QueryRanks] = []
         supplied = _supplied(s3, bucket, index)
         mark("supplied_vectors")
@@ -160,7 +162,8 @@ def _search(engine: Engine, query, vectors, variants) -> QueryRanks:
         query_id=query.query_id, set_id=query.set_id, bucket=got["on"][3],
         off=got["off"][0], on=got["on"][0], off_ms=round(got["off"][1], 1),
         on_ms=round(got["on"][1], 1), crops_ms=round(got["on"][2], 1),
-        on_few=got["few"][0], few_crops_ms=round(got["few"][2], 1),
+        on_few=got.get("few", got["on"])[0],
+        few_crops_ms=round(got.get("few", got["on"])[2], 1),
     )  # fmt: skip
 
 
