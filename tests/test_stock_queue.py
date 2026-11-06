@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from miroir.jobs.bulk import piece_ranges
 from miroir.jobs.crop_embed import crop_offers, only_offer
 from miroir.jobs.stock_queue import Run, StockQueue
 
@@ -124,3 +125,10 @@ def test_a_named_offer_narrows_what_a_crop_machine_may_take() -> None:
     offers = crop_offers()
     assert [o.zone for o in only_offer(offers, "fr-par-1:L4-1-24G")] == ["fr-par-1"]
     assert only_offer(offers, "") == offers
+
+
+def test_ranges_left_out_by_a_later_watcher_match_the_first_ones() -> None:
+    whole = piece_ranges(0, 3369, 12)
+    assert piece_ranges(0, 3369, 12)[2:] == whole[2:]
+    assert whole[0] == (0, 279)
+    assert whole[-1][1] == 3369

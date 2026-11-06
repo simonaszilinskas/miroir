@@ -409,6 +409,7 @@ def scw_stock_run(
     *,
     parts: Annotated[int, typer.Option(help="Ranges the pieces are cut into.")] = 8,
     pieces: Annotated[int, typer.Option(help="Pieces in all.")] = 4096,
+    from_part: Annotated[int, typer.Option(help="Leave out the ranges before this one.")] = 0,
     max_machines: Annotated[int, typer.Option(help="Machines at once.")] = 4,
     stop_eur: Annotated[float, typer.Option(help="No new machine at this ledger total.")] = 165.0,
     poll_s: Annotated[float, typer.Option()] = 60.0,
@@ -439,7 +440,7 @@ def scw_stock_run(
         )
 
     queue = StockQueue(
-        ranges=piece_ranges(0, pieces - 1, parts),
+        ranges=piece_ranges(0, pieces - 1, parts)[from_part:],
         offers=STOCK_OFFERS,
         max_machines=max_machines,
         stop_eur=stop_eur,
