@@ -151,6 +151,10 @@ not, in 4,096 pieces (`--first`, `--last`), with July's preprocessing (512 px JP
 `--check` embeds that many July files again to compare. Each machine also deletes itself at
 `--max-hours`.
 
+`uv run miroir scw stock-run` starts GPU jobs as stock appears, each range of pieces on its own
+machine, and starts nothing past `--stop-eur`. A job with no process left is marked failed, and
+`failures/<job>-death.txt` in the images bucket keeps its exit code and the kernel's log.
+
 How the first full build ran (2026-11-03), and how to run it again:
 
 ```sh

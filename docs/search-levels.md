@@ -95,4 +95,23 @@ uv run miroir scw dump-finish --jobs dump-pop:8,dump-www2:1,dump-extra:1
 - **One file per photo.** Rows share a file when the path matches whatever the encoding, case or Unicode form, and a `www2` link shares a POP file with the same name. In a sample of 8 pairs, 7 were the same picture and 1 the same photo at another crop.
 - **Failures.** POP's bucket holds a 16 KB "Page inexistante" web page in place of about 21,000 photos, nearly all ARN and ARR. `dump-finish` takes every file that is no photo out of the tables, drops records left with none, and writes `failed-photos.csv`.
 - **Paris Musées.** 371,462 links stay in the tables, without a photo. Their site's terms ban robots and automatic extraction, and the links are 300 px thumbnails, so we wait for an answer from Paris Musées.
-- **Vectors.** Pieces are written once, so the dump's files go to `vectors-dump/`, and `lists/embedded.txt` names what must not be embedded again (`scw pop-embed --dump`).
+- **Vectors.** Pieces are written once, so the dump's files go to `vectors-dump/`, and `lists/embedded.txt` names what must not be embedded again (`scw pop-embed --dump`). Files stored after their piece was written take a second pass under `vectors-dump-2` (`scw dump-second-pass`).
+- **Crops.** Spec `dump-3x3` lists the new files and keeps the first run's projection, so the two sets serve as one (`scw crop-dump-spec`, `scw crop-embed --dump`).
+
+Measured on 2026-11-05 and 6:
+
+| Step | Machines | Time | Cost |
+|---|---|---|---|
+| Download, POP | 2 GP1-M | 54 min | €0.71 |
+| Download, `www2` at 4.5 a second | 1 POP2-2C-8G | 4 h 52 | €0.44 |
+| A7 and A3, 1,684,592 files | 2 L40S, 2 L4, then fewer | 9 h | €38 |
+| 3x3 crops, 15.2M | 1 to 2 L40S, 1 L4 | 6 h 40 | €10 |
+| `pop-full`, crops, CPU form | 1 POP2-HM-16C-128G, 1 POP2-HC-16C-32G | 3 h 48 | €3.77 |
+
+An L40S embeds 23 files a second, an L4 9.4. An L40S cuts and embeds 500 crops a second.
+
+- **What exists.** 3,837,546 photos stored (415 GB). `pop-full`: 4,785,530 image rows, 4,037,903 records, 2,750,570 entities. `pop-full-crops`: 34,537,851 crops. `pop-full-crops-cpu`: the form the site serves (192.6 GB).
+- **Left out.** 49,795 image rows whose file is no photo, missing or refused (`failed-photos.csv`), 32,812 records with them. 233,499 Joconde records with only a Paris Musées link. `enluminures`.
+- **Serving.** 25 GB at rest and 27.6 GB at most, 19 GB of it the catalog. A photo search takes 7.3 s with crops and models on POP2-HM-8C-64G. Searches run one after another: four at once take 25 s each.
+- **Tune queries.** 11 of 1,954 lost their photo and are left out of the bundle's calibration: T1 1, T5 9, T8 1.
+- **Swap.** The root disk holds one bundle. `demo crops --new-volume` puts all of a new bundle on a second volume and leaves the old one; `demo crops --go-back` returns to it.
