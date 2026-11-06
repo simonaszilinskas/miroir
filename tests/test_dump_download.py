@@ -29,6 +29,7 @@ from miroir.jobs.pop_download import Downloader, Item, Pacer, Throttle
 from miroir.jobs.scaleway import MEMORY_OFFERS
 from miroir.records.model import Collection, Record
 from miroir.records.store import read_records, write_records
+from miroir.web.bundle import INDEXES
 from tests.helpers import FIXTURE_EXPORTS
 from tests.test_dump import old_record
 
@@ -274,3 +275,8 @@ def test_the_second_pass_takes_what_the_first_pieces_missed() -> None:
 def test_pop_full_gets_the_larger_disk_and_pop_all_keeps_its_own() -> None:
     assert {o.root_gb for o in build_offers(pop_all.POP_FULL)} == {pop_all.FULL_DISK_GB}
     assert build_offers(pop_all.POP_ALL) == MEMORY_OFFERS
+
+
+def test_only_pop_full_may_lose_a_query_whose_photo_fails() -> None:
+    assert INDEXES["pop-full"].query_photos_may_fail
+    assert not INDEXES["pop-all"].query_photos_may_fail
