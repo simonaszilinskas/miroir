@@ -1,0 +1,180 @@
+{
+  "index": "pop-full-crops-cpu",
+  "gpu": "cpu",
+  "sets": {
+    "T1": {
+      "queries": 138.0,
+      "hit@1 off": 43.5,
+      "hit@1 on": 43.5,
+      "hit@1 on_few": 43.5,
+      "hit@10 off": 58.7,
+      "hit@10 on": 59.4,
+      "hit@10 on_few": 59.4,
+      "first lost": 0.0,
+      "first gained": 0.0,
+      "median ms off": 1977.6,
+      "median ms on": 2582.2,
+      "median crops ms": 598.0,
+      "median few crops ms": 598.0
+    },
+    "T2": {
+      "queries": 516.0,
+      "hit@1 off": 46.7,
+      "hit@1 on": 47.7,
+      "hit@1 on_few": 47.7,
+      "hit@10 off": 60.3,
+      "hit@10 on": 62.0,
+      "hit@10 on_few": 62.0,
+      "first lost": 7.0,
+      "first gained": 12.0,
+      "median ms off": 2006.8,
+      "median ms on": 2685.7,
+      "median crops ms": 613.7,
+      "median few crops ms": 613.7
+    },
+    "T2b": {
+      "queries": 291.0,
+      "hit@1 off": 77.3,
+      "hit@1 on": 77.3,
+      "hit@1 on_few": 77.3,
+      "hit@10 off": 88.0,
+      "hit@10 on": 88.0,
+      "hit@10 on_few": 88.0,
+      "first lost": 4.0,
+      "first gained": 4.0,
+      "median ms off": 2022.3,
+      "median ms on": 2660.3,
+      "median crops ms": 599.5,
+      "median few crops ms": 599.5
+    },
+    "T3": {
+      "queries": 99.0,
+      "hit@1 off": 52.5,
+      "hit@1 on": 58.6,
+      "hit@1 on_few": 58.6,
+      "hit@10 off": 83.8,
+      "hit@10 on": 85.9,
+      "hit@10 on_few": 85.9,
+      "first lost": 1.0,
+      "first gained": 7.0,
+      "median ms off": 2157.8,
+      "median ms on": 2812.8,
+      "median crops ms": 648.1,
+      "median few crops ms": 648.1
+    },
+    "T5": {
+      "queries": 491.0,
+      "hit@1 off": 26.5,
+      "hit@1 on": 27.7,
+      "hit@1 on_few": 27.7,
+      "hit@10 off": 41.8,
+      "hit@10 on": 42.6,
+      "hit@10 on_few": 42.6,
+      "first lost": 2.0,
+      "first gained": 8.0,
+      "median ms off": 1971.7,
+      "median ms on": 2564.4,
+      "median crops ms": 580.1,
+      "median few crops ms": 580.1
+    },
+    "PARTS": {
+      "queries": 180.0,
+      "hit@1 off": 40.6,
+      "hit@1 on": 50.6,
+      "hit@1 on_few": 50.6,
+      "hit@10 off": 57.2,
+      "hit@10 on": 70.0,
+      "hit@10 on_few": 70.0,
+      "first lost": 4.0,
+      "first gained": 22.0,
+      "median ms off": 2026.8,
+      "median ms on": 2675.8,
+      "median crops ms": 612.0,
+      "median few crops ms": 612.0
+    },
+    "VET": {
+      "queries": 3.0,
+      "hit@1 off": 66.7,
+      "hit@1 on": 66.7,
+      "hit@1 on_few": 66.7,
+      "hit@10 off": 100.0,
+      "hit@10 on": 100.0,
+      "hit@10 on_few": 100.0,
+      "first lost": 0.0,
+      "first gained": 0.0,
+      "median ms off": 2054.1,
+      "median ms on": 2656.6,
+      "median crops ms": 609.1,
+      "median few crops ms": 609.1
+    }
+  },
+  "photo_search_ms": {
+    "off": [
+      6709.0,
+      6677.5,
+      6671.8,
+      6686.7,
+      6699.1,
+      6697.0,
+      6657.0,
+      6639.2,
+      6641.2
+    ],
+    "on": [
+      7262.1,
+      7236.8,
+      7250.0,
+      7265.2,
+      7282.2,
+      7303.9,
+      7211.6,
+      7201.1,
+      7201.1
+    ],
+    "four_at_once": [
+      26042.6,
+      25770.1,
+      25947.2,
+      26069.6
+    ]
+  },
+  "memory_gb": {
+    "models": 4.96,
+    "catalog": 24.03,
+    "indexes": 24.04,
+    "loaded": 24.98,
+    "supplied_vectors": 24.98,
+    "first_a7_scan": 24.99,
+    "first_faiss_images": 24.99,
+    "first_crops": 24.99,
+    "photo_with_models": 25.29,
+    "gpu_max_allocated": 0.0,
+    "host_max_rss": 27.7
+  },
+  "skipped": [
+    "T1-9c97b9c973bf8098",
+    "T5-2ae88fcfbc988801",
+    "T5-6f0d26e9c3e8fceb",
+    "T5-785cebdc09b454f4",
+    "T5-84dd20ffe9143584",
+    "T5-8781487028130172",
+    "T5-a17bb3e4f3609f31",
+    "T5-a446b8db965dd497",
+    "T5-c8bdb574168b6b12",
+    "T5-fabfe4f83b6fd4c7"
+  ],
+  "vet_ranks": {
+    "VET-1": [
+      1,
+      1
+    ],
+    "VET-2": [
+      3,
+      7
+    ],
+    "VET-3": [
+      1,
+      1
+    ]
+  }
+}
