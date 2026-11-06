@@ -112,6 +112,7 @@
   display: inline-block;
   max-width: 100%;
   overflow: hidden;
+  isolation: isolate;
   border-radius: 0.25rem;
   user-select: none;
   touch-action: none;
