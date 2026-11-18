@@ -109,7 +109,7 @@ def demo_crops(
 @app.command("wake")
 def demo_wake(
     kind: Annotated[
-        str | None, typer.Option("--type", help="Machine type the page wakes, e.g. POP2-8C-32G.")
+        str | None, typer.Option("--type", help="Machine type the page wakes, e.g. POP2-HM-8C-64G.")
     ] = None,
 ) -> None:
     """Make or refresh the wake page, a Serverless Function: its code, the password, the keys
