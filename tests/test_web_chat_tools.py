@@ -17,7 +17,7 @@ from miroir.web import chat_prompts, facets
 from miroir.web.catalog import Catalog, CatalogData, Filters
 from miroir.web.chat import ThumbSource
 from miroir.web.chat_tools import BEST, BY_NAME, ArgumentError, parse_filters
-from miroir.web.engine import Engine, PhotoCosines
+from miroir.web.engine import Engine, PhotoCosines, SearchRequest
 from miroir.web.publishable import Publishable
 from miroir.web.toolsearch import SearchKind, ToolFilters, ToolQuery, ToolSearch
 from tests import web_helpers as h
@@ -255,3 +255,50 @@ def test_a_broad_period_keeps_only_records_of_that_period() -> None:
 def test_a_filter_on_memoire_tells_the_model_it_is_not_the_base_key() -> None:
     note = chat_prompts.filters_note(Filters(collections=("memoire",)))
     assert "not the base key" in note
+
+
+def test_a_description_search_ranks_as_the_site_searches_words() -> None:
+    """Deep search's text_search once had BM25 alone, which found nothing for a description
+    no record words the same way; the site's word search ranks by meaning too."""
+    engine, _ = h.engine()
+    site = engine.search(SearchRequest(text="zzzz"))
+    found = ToolSearch(engine).run(ToolQuery(SearchKind.TEXT, text="zzzz", describe=True))
+    assert found.words_found is False
+    assert found.hits
+    assert found.hits[0].entity_id == site.cards[0].entity_id
+
+
+def test_a_description_that_holds_no_record_word_still_lists_results() -> None:
+    long = "grande statue de saint en bois polychrome tenant un livre ouvert dans la main gauche"
+    script = [
+        calls([("text_search", {"query": "zzzz", "why": WHY})]),
+        calls([("text_search", {"query": "zzzz", "describe": True, "why": WHY})]),
+        calls([("text_search", {"query": long, "describe": True, "why": WHY})]),
+        shown("PA1"),
+    ]
+    with Rig(script) as rig:
+        cid = rig.start(photo=False, words="statue")
+        rig.send(cid, "goal", EXACT)
+    words, described, longer = tool_messages(rig.model.bodies[-1])
+    assert "no record holds these words" in words
+    assert "not run" not in described
+    assert described.startswith("text_search describe 'zzzz'; no record holds these words")
+    assert "\n1. " in described
+    assert longer.startswith("text_search describe")
+
+
+def test_offline_a_description_search_is_refused_and_words_alone_still_run() -> None:
+    from miroir.eval.offline import NoModels, OfflineError  # noqa: PLC0415
+
+    base, _ = h.engine()
+    engine = Engine(
+        catalog=base.catalog,
+        routing=base.routing,
+        guess=base.guess,
+        encoders=NoModels(),
+        gallery=base.gallery,
+    )
+    search = ToolSearch(engine)
+    assert search.run(ToolQuery(SearchKind.TEXT, text="église")).words_found
+    with pytest.raises(OfflineError, match="Search words alone"):
+        search.run(ToolQuery(SearchKind.TEXT, text="église", describe=True))

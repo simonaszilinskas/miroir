@@ -597,6 +597,12 @@ class Engine:
             chroma=cosines.chroma,
         )
 
+    def words(self, text: str, mask: NDArray[np.bool_]) -> WordScores:
+        """`text` searched as the site searches typed words (`routing.text`): EmbeddingGemma
+        2's text vector and BM25, each per entity. The conversation page's description search
+        (`miroir.web.toolsearch`) calls this, so it ranks as the site does."""
+        return self._words(text, mask, {}, self.routing.text)
+
     def _words(
         self,
         text: str,
@@ -604,7 +610,7 @@ class Engine:
         timings: dict[str, float],
         weights: TextWeights,
         key: str = "text",
-    ) -> _Words:
+    ) -> WordScores:
         tick = time.monotonic()
         query = unit(self.encoders.text(text))
         timings[f"embed_{key}"] = _ms(tick)
@@ -613,7 +619,7 @@ class Engine:
         per_record = self.bm25.scores(text)
         signals = word_signals(self.catalog, a7, per_record, mask, weights)
         timings[f"vectors_{key}"] = _ms(tick)
-        return _Words(signals=signals, per_image=a7, found=bool((per_record > 0).any()))
+        return WordScores(signals=signals, per_image=a7, found=bool((per_record > 0).any()))
 
     # --- cards -----------------------------------------------------------------------------
 
@@ -718,7 +724,7 @@ def _shares(picture: Picture) -> tuple[float, float, float, float]:
 
 
 @dataclass(frozen=True, slots=True)
-class _Words:
+class WordScores:
     signals: list[ranking.Signal]
     per_image: Floats
     found: bool

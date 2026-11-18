@@ -7,7 +7,9 @@ evaluation runs them over a bundle with each test photo's stored vectors
 
 - image search: the photo's cosines from both models (`Engine.photo_cosines`), mixed per
   entity as the site mixes them (`ranking.fuse`), at G5's routed weight or the one asked for;
-- text search: BM25 over record text;
+- text search: BM25 over record text, for words records write (a caption, a name, a
+  commune); or, with `describe`, the site's own word search (EmbeddingGemma 2's text vector
+  0.9, BM25 0.1, `Engine.words`), for what a thing looks like;
 - view: each entity's images, closest to the photo first, so the page can show the model
   thumbnails (it checks which may go out, `miroir.web.publishable`);
 - like: the records that look like one the model has already seen, by that record's own
@@ -116,6 +118,10 @@ class ToolQuery:
     image: bytes | None = None
     """The visitor's photo, or the part of it they framed. Image search and view."""
     text: str = ""
+    describe: bool = False
+    """Text search: the words describe the thing (the site's word search) rather than name
+    it (BM25 alone). On T7's descriptions the site's search put the answer in the top 10
+    17.6% of the time, BM25 alone 4.8% (results.md, step B)."""
     a7_weight: float | None = None
     """EmbeddingGemma 2's share, MegaLoc taking the rest; None: G5's routed weight."""
     filters: ToolFilters = field(default_factory=ToolFilters)
@@ -263,6 +269,8 @@ class ToolSearch:
         if not text:
             msg = "a text search needs words"
             raise ValueError(msg)
+        if query.describe:
+            return self._described(text, query)
         catalog = self.engine.catalog
         per_record = self.engine.bm25.scores(text).astype(np.float32)
         if not bool((per_record > 0).any()):
@@ -274,6 +282,19 @@ class ToolSearch:
         found = self._ranked(fused, per_image, query)
         return ToolHits(
             found.hits, found.matching, words_found=True, near_ignored=found.near_ignored
+        )
+
+    def _described(self, text: str, query: ToolQuery) -> ToolHits:
+        """The site's word search. When no record holds a word, the text vector alone ranks,
+        as on the site, and `words_found` says so."""
+        hidden = self._hidden(query)
+        mask = np.ones(len(self.engine.catalog.images), dtype=bool) if hidden is None else ~hidden
+        words = self.engine.words(text, mask)
+        found = self._ranked(
+            ranking.fuse(words.signals), self._shown(words.per_image, query), query
+        )
+        return ToolHits(
+            found.hits, found.matching, words_found=words.found, near_ignored=found.near_ignored
         )
 
     def _like(self, query: ToolQuery) -> ToolHits:
