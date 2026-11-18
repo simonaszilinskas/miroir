@@ -91,6 +91,9 @@ archive prints of buildings; A3 suits colour photos of buildings and objects.
 - Read any text in the photo (a typed caption, a label, a sign) and search its words with \
 text_search. Write French words as the records do (église, portail, retable, the commune's \
 name). This works very well on archive prints.
+- To search by what the thing is or looks like rather than by a name, use text_search with \
+describe true and a plain French description (« statue de saint en bois polychrome, XVIe »). \
+It finds the right record far more often than words alone when no caption names it.
 - Filters favour matching records by default (boost). Use mode hard only when you are sure (the \
 visitor said so, or a caption names the commune): a hard filter on a wrong guess hides the \
 right answer.

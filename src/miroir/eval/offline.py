@@ -86,8 +86,10 @@ class NoModels:
         raise OfflineError(NEEDS_MODEL)
 
     def text(self, text: str) -> Floats:
+        """A description search (`ToolQuery.describe`) is refused offline; words alone still
+        run, BM25 needing no model."""
         del text
-        msg = "offline, words cannot be embedded: no model runs here"
+        msg = "offline, words cannot be embedded: no model runs here. Search words alone"
         raise OfflineError(msg)
 
 

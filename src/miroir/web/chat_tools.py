@@ -103,6 +103,8 @@ TRANSFORM_KEYS = ("outline", "box", "cell", "pad", "grayscale", "stretch", "rota
 TITLE_CHARS = 90
 #: Most words in a text query (the hosted test's drifting queries ran to 10 and more).
 MAX_QUERY_WORDS = 8
+#: Most words in a description (`describe`): T7's ran to two sentences.
+MAX_DESCRIPTION_WORDS = 40
 #: Characters kept of a `why`, of a summary.
 WHY_CHARS = 200
 SUMMARY_CHARS = 700
@@ -749,22 +751,34 @@ async def text_search(ctx: ToolContext, args: Mapping[str, object]) -> ToolOutco
     if not query:
         msg = "text_search needs a query, in French"
         raise ArgumentError(msg)
-    if len(query.split()) > MAX_QUERY_WORDS:
+    describe = args.get("describe") is True
+    if describe and len(query.split()) > MAX_DESCRIPTION_WORDS:
+        msg = f"a description holds at most {MAX_DESCRIPTION_WORDS} words. Nothing was searched."
+        raise ArgumentError(msg)
+    if not describe and len(query.split()) > MAX_QUERY_WORDS:
         msg = (
             f"a text query holds 2 to {MAX_QUERY_WORDS} words, taken from the visitor's words, "
-            "a caption you read in the photo, or titles of results you have seen. Nothing was "
-            "searched."
+            "a caption you read in the photo, or titles of results you have seen. To search "
+            "by what the thing looks like, set describe. Nothing was searched."
         )
         raise ArgumentError(msg)
     filters = parse_filters(args.get("filters"), ctx.position)
-    signature = Signature(ToolName.TEXT_SEARCH, _filters_key(filters), frozenset(tokens(query)))
+    key = _filters_key(filters) + (" describe" if describe else "")
+    signature = Signature(ToolName.TEXT_SEARCH, key, frozenset(tokens(query)))
     if (step := ctx.repeats(signature)) is not None:
         return _repeated(step, "a text search with nearly the same words and filters")
     found = await ctx.search(
-        ToolQuery(SearchKind.TEXT, text=query, filters=filters, top_k=_top_k(args))
+        ToolQuery(
+            SearchKind.TEXT, text=query, describe=describe, filters=filters, top_k=_top_k(args)
+        )
     )
-    label = f"Recherche par mots « {query[:60]} »"
+    label = f"Recherche par {'description' if describe else 'mots'} « {query[:60]} »"
     _known_filters(found)
+    if describe:
+        head = f"text_search describe {query!r}"
+        if found.words_found is False:
+            head += "; no record holds these words: ranked by meaning alone"
+        return replace(_listing(ctx, head, label, filters, found), signature=signature)
     if found.words_found is False:
         return ToolOutcome(
             f"text_search {query!r}: no record holds these words. Try other French words "
@@ -1115,13 +1129,17 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         ToolName.TEXT_SEARCH,
         "Search record text (titles, descriptions, communes, départements, periods, authors) "
-        f"with BM25. 2 to {MAX_QUERY_WORDS} French words as records write them, taken from the "
-        "visitor's words, a caption you read in the photo, or titles of results you have seen; "
-        "never a name or place you only guessed.",
+        f"by its words (BM25): 2 to {MAX_QUERY_WORDS} French words as records write them, taken "
+        "from the visitor's words, a caption you read in the photo, or titles of results you "
+        "have seen; never a name or place you only guessed. With describe true, search by "
+        f"meaning instead, as the site's own word search does: up to {MAX_DESCRIPTION_WORDS} "
+        "words saying what the thing looks like or is (« retable en bois doré à colonnes "
+        "torses »). Words alone find names; describe finds a described thing far more often.",
         {
             "type": "object",
             "properties": {
                 "query": {"type": "string"},
+                "describe": {"type": "boolean"},
                 "top_k": _TOP_K,
                 "filters": _FILTERS_SCHEMA,
                 "why": _WHY,
