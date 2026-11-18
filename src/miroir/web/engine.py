@@ -106,8 +106,13 @@ A3_PROJECTION_FILE = "a3_projection.npz"
 class Encoders(Protocol):
     """The two models, as the gallery was embedded with them."""
 
-    def image(self, jpeg: bytes) -> tuple[Floats, Floats]:
-        """(EmbeddingGemma 2, MegaLoc) vectors of a photo, before any projection."""
+    def image_a7(self, jpeg: bytes) -> Floats:
+        """EmbeddingGemma 2 vector of a photo."""
+        ...
+
+    def image_a3(self, jpeg: bytes) -> Floats:
+        """MegaLoc vector of a photo, before any projection. Kept apart from `image_a7` so a
+        search whose routing gives MegaLoc no weight need not run it."""
         ...
 
     def text(self, text: str) -> Floats:
@@ -545,7 +550,7 @@ class Engine:
         self, jpeg: bytes, mask: NDArray[np.bool_], timings: dict[str, float]
     ) -> PhotoCosines:
         tick = time.monotonic()
-        a7_query, a3_query = self.encoders.image(jpeg)
+        a7_query, a3_query = photo_vectors(self.encoders, jpeg)
         timings["embed_photo"] = _ms(tick)
         return self.vector_cosines(a7_query, a3_query, chroma_spread(jpeg), mask, timings)
 
@@ -779,6 +784,11 @@ def word_signals(
         ranking.Signal(ranking.entity_max(bm25, catalog), weights.bm25),
     ]
     return [s for s in signals if s.weight > 0]
+
+
+def photo_vectors(encoders: Encoders, jpeg: bytes) -> tuple[Floats, Floats]:
+    """(EmbeddingGemma 2, MegaLoc) vectors of a photo."""
+    return encoders.image_a7(jpeg), encoders.image_a3(jpeg)
 
 
 def prepare_photo(data: bytes) -> bytes:

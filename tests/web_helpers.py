@@ -119,11 +119,21 @@ class RowEncoders:
         self.matrix = matrix
         self.text_row = text_row
         self.last_photo: bytes | None = None
+        self.a7_runs = 0
+        self.a3_runs = 0
 
-    def image(self, jpeg: bytes) -> tuple[Floats, Floats]:
+    def image_a7(self, jpeg: bytes) -> Floats:
         self.last_photo = jpeg
+        self.a7_runs += 1
+        return self._row(jpeg)
+
+    def image_a3(self, jpeg: bytes) -> Floats:
+        self.a3_runs += 1
+        return self._row(jpeg)
+
+    def _row(self, jpeg: bytes) -> Floats:
         row = int(np.asarray(PILImage.open(io.BytesIO(jpeg)).convert("L")).mean() // 40)
-        return self.matrix[row], self.matrix[row]
+        return self.matrix[row]
 
     def text(self, text: str) -> Floats:
         del text

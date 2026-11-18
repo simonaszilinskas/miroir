@@ -54,13 +54,19 @@ class QueryModels:
         self.a3 = MegaLocEncoder(OPTIONS[A3_OPTION])
         logger.info("models loaded in %.1f s", time.monotonic() - start)
 
-    def image(self, jpeg: bytes) -> tuple[Floats, Floats]:
-        with PILImage.open(io.BytesIO(jpeg)) as opened:
-            image = opened.convert("RGB")
-        return self.a7.encode([image])[0], self.a3.encode([image])[0]
+    def image_a7(self, jpeg: bytes) -> Floats:
+        return self.a7.encode([_rgb(jpeg)])[0]
+
+    def image_a3(self, jpeg: bytes) -> Floats:
+        return self.a3.encode([_rgb(jpeg)])[0]
 
     def text(self, text: str) -> Floats:
         return self.a7.encode_text([text])[0]
+
+
+def _rgb(jpeg: bytes) -> PILImage.Image:
+    with PILImage.open(io.BytesIO(jpeg)) as opened:
+        return opened.convert("RGB")
 
 
 class GpuGallery:

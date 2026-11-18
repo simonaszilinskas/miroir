@@ -18,6 +18,7 @@ from miroir.web.engine import (
     SearchRequest,
     final_a3,
     load_indexed_parts,
+    photo_vectors,
 )
 from miroir.web.store import (
     read_a7_scan,
@@ -74,7 +75,7 @@ def test_a_narrowed_search_scores_the_images_a_filter_leaves(tmp_path: Path) -> 
     new, _ = _built(tmp_path)
     mask = np.zeros(6, dtype=bool)
     mask[[4, 5]] = True
-    vectors = new.encoders.image(h.photo(10))
+    vectors = photo_vectors(new.encoders, h.photo(10))
     cosines = new.vector_cosines(*vectors, 0.0, np.ones(6, dtype=bool), {})
     narrowed = new.narrowed(cosines, mask)
     assert not np.isfinite(narrowed.a3[:4]).any()
@@ -86,7 +87,7 @@ def test_a_narrowed_search_scores_the_images_a_filter_leaves(tmp_path: Path) -> 
 
 def test_narrowing_is_nothing_in_the_old_form(tmp_path: Path) -> None:
     _, old = _built(tmp_path)
-    vectors = old.encoders.image(h.photo(10))
+    vectors = photo_vectors(old.encoders, h.photo(10))
     cosines = old.vector_cosines(*vectors, 0.0, np.ones(6, dtype=bool), {})
     assert old.narrowed(cosines, np.zeros(6, dtype=bool)) is cosines
 

@@ -49,14 +49,17 @@ class _Watched:
         self.most = 0
         self.lock = threading.Lock()
 
-    def image(self, jpeg: bytes) -> tuple[Floats, Floats]:
+    def image_a7(self, jpeg: bytes) -> Floats:
         with self.lock:
             self.running += 1
             self.most = max(self.most, self.running)
         time.sleep(0.02)
         with self.lock:
             self.running -= 1
-        return self.inner.image(jpeg)
+        return self.inner.image_a7(jpeg)
+
+    def image_a3(self, jpeg: bytes) -> Floats:
+        return self.inner.image_a3(jpeg)
 
     def text(self, text: str) -> Floats:
         return self.inner.text(text)
