@@ -11,7 +11,7 @@ before changing behaviour. Setup and commands: [docs/developpement.md](docs/deve
 - `src/miroir/cli/`: the `miroir` command, one module per group (`records.py`, `eval.py`, `web.py`,
   `scw.py`…). Add a subcommand to its group's module and keep it thin: the work goes in the library.
 - `src/miroir/records/`: record model (`model.py`), mappers per POP base, Parquet store.
-- `src/miroir/remote/`: model code that runs only on a Scaleway GPU machine (the job worker
+- `src/miroir/remote/`: model code that runs only on a Scaleway machine (the job worker
   `worker.py`, the demo site `site.py`). The one place torch may be imported.
 - `src/miroir/images/`: image helpers. No local image store: remote jobs read images from their URLs.
 - `src/miroir/jobs/`: paid model work: OpenRouter calls, the GPU runner (`gpu_run.py`) and

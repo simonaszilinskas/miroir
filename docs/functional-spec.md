@@ -30,7 +30,7 @@ We fixed these numbers before seeing any score. The decision meeting at the end 
 | One painting picked out of a photo of a room full of paintings | The right record is in the top 5 | ≥ 70% |
 | User tests | Testers who found at least one thing they photographed and would use MIROIR again | ≥ 4 of 5 |
 
-**Where it stands (2026-10-19), on the tune halves of the site's index (`full-f2`; [prototype.md](prototype.md)).** These are not the final scores: the sealed halves are still closed.
+**Where it stands (2026-10-19), on the tune halves of `full-f2` (147,000 images), the index the site served then ([prototype.md](prototype.md)).** These are not the final scores: the sealed halves are still closed. The site now serves all of POP (`pop-full-crops-cpu`); its scores are in [search-levels.md](search-levels.md), "Scores" (hit@10: archive photo 59.4 without its caption, phone photo 62.0, painting in a room 85.9). The two galleries differ, so those figures do not compare with the ones below.
 
 - Archive photo of a building: 89.1% in the top 10 once the site reads the print's caption (45.7% from the image alone). Met.
 - Phone photo of a building: 36.8% without the phone's position; with the photo's GPS position, 97% ([results.md](results.md), H2). Met only with the position.
@@ -87,14 +87,14 @@ A photo of a detail (a carved capital, a signature, a stamp on the back of a can
 
 *Done when:* the Rose Valland detail images (section 9) find their own record. We report the score with no pass bar.
 
-*Status:* not built as planned. The person can draw a box around a detail and search it, but no tile index exists and the detail set (T4) was never scored.
+*Status (2026-11-18):* built in another form. Every photo also has vectors for its 3×3 grid of parts (34.5M crops in the served index), so a photo of a part can find the whole: on the tune half of PARTS (Mémoire detail photos), the right record is in the top 10 for 70.0% ([search-levels.md](search-levels.md)). The person can also draw a box around a detail. The Rose Valland detail set (T4) was never built.
 
 ## 5. Screens and flow
 
 MIROIR is a website built for phones first. It also works on desktop. There is no native app.
 
 1. **Home.** A large "Take a photo" button, an "Upload" button and a text box.
-   *Changed (2026-10-19):* the home page first offers two searches. "Recherche simple" holds the buttons and text box above, and leads to steps 2 to 4. "Recherche agentique" (an experiment) lets the person say what they want; an AI model then leads the search, asks questions and explains its picks.
+   *Changed (2026-11-18):* one search panel holds the buttons and text box above, and a switch picks the level. "Rapide" leads to steps 2 to 4. "Approfondi" hands the photo or words to an AI model (Mistral Large 4), which leads the search, may ask questions and explains its picks, in about a minute.
 2. **Photo view.** The photo with an outline around each object MIROIR found. The person can:
    - tap an outline to search that object
    - draw a box by hand to search any area, which also covers details (F5)
@@ -126,20 +126,20 @@ Below a set score, MIROIR shows **"Not found in the collections"**, then **"Look
 
 ## 7. Rose Valland images
 
-Rose Valland records have a median of 4 images and up to 52. Many are not the front of the work: details, backs, inscriptions, labels and stamps. MIROIR indexes all of them and tags each by type. Results always show the front view, and the matching image is marked ("matched on: back of canvas"). *Changed:* the card shows the image that matches best, marked "Correspond : revers" (or "détail" and so on) when it is not the front view. A stamp or label photographed on its own can then lead to its record.
+Rose Valland records have a median of 4 images and up to 52. Many are not the front of the work: details, backs, inscriptions, labels and stamps. MIROIR indexes all of them and tags each by type. Results always show the front view, and the matching image is marked ("matched on: back of canvas"). *Changed:* the card shows the image that matches best. The search knows which kind of image matched, but the page does not show it. A stamp or label photographed on its own can then lead to its record.
 
 ## 8. Access
 
 The PoC sits behind a login. Ministry staff get accounts, and so do the five public testers for their session. We can then show every image, including those not cleared for publication, and leave image rights to a later public launch.
 
-*Changed:* one shared password instead of accounts. The agentic search sends the person's photo to an outside AI service; the page says so.
+*Changed:* one shared password instead of accounts. Two things leave our machines, and the page says so each time: "Approfondi" sends the person's photo to Mistral, and "Rapide" sends the card of an archive print, with the print painted over, to Mistral to read its caption.
 
 ## 9. Data
 
 | Phase | Records | Images to index |
 |---|---|---|
 | Weeks 1–3 | The current exports: Mémoire 66,000, Joconde 33,000, Rose Valland 2,400 | About 138,000 |
-| Weeks 4–6 | Every POP record with an image, from a full export | 2,138,564 distinct files (2,119,202 records). Exported and mapped; not indexed yet (technical spec §11.1) |
+| Weeks 4–6 | Every POP record with an image, from a full export | 2,138,564 distinct files (2,119,202 records). Indexed with the ministry's dump: 4,785,530 image rows ([search-levels.md](search-levels.md)) |
 
 What the current data holds:
 
@@ -179,7 +179,7 @@ Testers agree in writing that we keep their photos until the end of the PoC, the
 | 5 | User tests, fixes between sessions | Test notes |
 | 6 | Final scores on the sealed halves (R4), report, decision meeting | Decision |
 
-*Where it stands (2026-10-19):* weeks 1 to 3 are done, with a search API, a website on Modal (on a Scaleway machine since 2026-11-03), outlines, drawn boxes and card levels in place of the cut-off. The full POP export is mapped but not indexed; detail search (F5), user tests and R4 have not started. An agentic search (step H5) was added.
+*Where it stands (2026-10-19):* weeks 1 to 3 are done, with a search API, a website on Modal (on a Scaleway machine since 2026-11-03), outlines, drawn boxes and card levels in place of the cut-off. An agentic search (step H5) was added. *2026-11-18:* all of POP is indexed and served, with crop vectors for detail search (F5); user tests and R4 have not started.
 
 ## 12. Out of scope for the PoC
 
@@ -213,7 +213,7 @@ Testers agree in writing that we keep their photos until the end of the PoC, the
 | One result is… | A building or object, with its photos grouped |
 | Access | Login only (one shared password) |
 | Rose Valland images | All indexed, each tagged by type |
-| Coverage | All of POP before the user tests (not indexed yet) |
+| Coverage | All of POP before the user tests (indexed) |
 | No match | "Not found" plus "looks similar to" (changed: a level on the first card) |
 | Interface | Website built for phones first |
 | Testers | Five, recruited by the project lead |

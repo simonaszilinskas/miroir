@@ -662,7 +662,7 @@ What we learned:
 - The caption's words carry the gain: 46% to 87% in the top 10, past the 80% bar. BM25 finds the commune and the building's name in the record text.
 - Cutting the card off loses more than half the hits. The index's own prints sit on the same cards, and EmbeddingGemma 2 likely reads their typed captions too, so the whole card matches better than the print alone. The site still finds the card, but only to decide when to read the caption.
 - The commune as a position helps the photo alone a little (+3) and hurts once the words are in: a commune centre pulls in every building near it, while the words already name the right commune.
-- The 4B reads communes better than the 2B (95 against 88 right) for 0.2 s more; the site uses the 4B.
+- The 4B reads communes better than the 2B (95 against 88 right) for 0.2 s more; the 4B stays for machines with a GPU. (2026-11-18: on the CPU machine the site reads captions with Mistral Large 4 by API.)
 - Weight 2 scores the same as 1 within the error bar; the site keeps 1.
 
 ### T1 archive prints: caption words weighed apart from typed words (2026-10-13)
