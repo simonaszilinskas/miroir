@@ -102,7 +102,7 @@ function Footer({ stats }: { stats: Stats | null }) {
             </li>
           </ul>
           <div className="fr-footer__bottom-copy">
-            <p>Prototype de recherche, novembre 2026. Modèles ouverts : EmbeddingGemma 2, MegaLoc, Grounding DINO, Qwen3-VL, et Mistral Large 4 pour la recherche approfondie. Photos des exemples : leurs auteurs, sous les licences indiquées.</p>
+            <p>Prototype de recherche, novembre 2026. Modèles ouverts : EmbeddingGemma 2, MegaLoc, Grounding DINO, et Mistral Large 4 pour les légendes des tirages et la recherche approfondie. Photos des exemples : leurs auteurs, sous les licences indiquées.</p>
           </div>
         </div>
       </div>

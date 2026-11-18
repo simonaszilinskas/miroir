@@ -152,10 +152,10 @@ def serve_locally(
     the `search` given (models on a Scaleway machine, `miroir web dev --scw`; the page and
     catalog stay local).
 
-    The conversation page uses Mistral Large 4 on Mistral's API when MISTRAL_API_KEY is set,
-    else through OpenRouter when OPENROUTER_API_KEY is (with the same caps as the deployed
-    site; the day's spending is kept in `Settings.chat_spend_path`), and a scripted stand-in
-    otherwise or with `fake_llm`."""
+    The conversation page uses Mistral Large 4 through OpenRouter when OPENROUTER_API_KEY is
+    set, else on Mistral's API when MISTRAL_API_KEY is (`chat_model`), with the same caps as the
+    deployed site (the day's spending is kept in `Settings.chat_spend_path`); a scripted
+    stand-in otherwise or with `fake_llm`."""
     import uvicorn  # noqa: PLC0415
 
     from miroir.web.app import create_app  # noqa: PLC0415

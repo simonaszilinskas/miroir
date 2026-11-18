@@ -2,8 +2,9 @@
 """The website on the demo machine (`miroir demo serve`, inside the job image).
 
 One process holds everything: the page, login, record pages, the conversation page, and the
-models over the index bundle on the GPU (`miroir.remote.search.SearchService`). Caddy, in
-its own container, takes HTTPS on ports 80 and 443 and passes requests to this process on
+models over the index bundle on the GPU, or on the CPU for a bundle with a form
+(`miroir.remote.search.SearchService`). Caddy, in its own container, takes HTTPS on ports 80
+and 443 and passes requests to this process on
 the machine's loopback. The models load before the site listens, so `miroir demo up` waits
 until the page answers.
 
