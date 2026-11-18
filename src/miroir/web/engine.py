@@ -583,8 +583,31 @@ class Engine:
         )
 
     def _photo(self, jpeg: bytes, mask: NDArray[np.bool_], timings: dict[str, float]) -> _Photo:
-        """`jpeg` is already prepared (`prepare_photo`)."""
-        return self.photo_of(self._cosines(jpeg, mask, timings))
+        """`jpeg` is already prepared (`prepare_photo`). Routed on EmbeddingGemma 2 first: a
+        bucket that gives MegaLoc no weight (archive prints of buildings) never runs it, nor
+        its crops and rescoring, whose score the ranking would drop. The tool searches keep
+        both (`photo_cosines`): the model may ask for another mix of the same photo."""
+        tick = time.monotonic()
+        a7_query = self.encoders.image_a7(jpeg)
+        timings["embed_photo"] = _ms(tick)
+        chroma = chroma_spread(jpeg)
+        photo_type, bucket = route(self.routing, self.guess, unit(a7_query), chroma)
+        if bucket.a7_weight < 1:
+            tick = time.monotonic()
+            a3_query = self.encoders.image_a3(jpeg)
+            timings["embed_photo"] += _ms(tick)
+            return self.photo_of(self.vector_cosines(a7_query, a3_query, chroma, mask, timings))
+        tick = time.monotonic()
+        a7 = np.where(mask, self.gallery.a7(unit(a7_query)), -np.inf).astype(np.float32)
+        timings["vectors_photo"] = _ms(tick)
+        return _Photo(
+            ranking=rank_photo(ranking.entity_max(a7, self.catalog), None, bucket.a7_weight),
+            per_image=a7,
+            cutoff=bucket.cutoff,
+            bucket=bucket.name,
+            photo_type=photo_type,
+            chroma=chroma,
+        )
 
     def photo_of(self, cosines: PhotoCosines) -> _Photo:
         """The photo's two signals, routed (what `search` fuses)."""
