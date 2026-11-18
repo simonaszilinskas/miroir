@@ -81,7 +81,11 @@ class StoredGallery:
 class NoModels:
     """`Encoders` that refuse: every photo the agent searches comes with its stored vectors."""
 
-    def image(self, jpeg: bytes) -> tuple[Floats, Floats]:
+    def image_a7(self, jpeg: bytes) -> Floats:
+        del jpeg
+        raise OfflineError(NEEDS_MODEL)
+
+    def image_a3(self, jpeg: bytes) -> Floats:
         del jpeg
         raise OfflineError(NEEDS_MODEL)
 

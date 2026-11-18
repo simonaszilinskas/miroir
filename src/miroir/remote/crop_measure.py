@@ -43,7 +43,7 @@ from miroir.jobs.crop_slice import QuerySource
 from miroir.jobs.objects import Bucket, bucket_name, download_tree, s3_client
 from miroir.remote.search import load_search
 from miroir.web import ranking
-from miroir.web.engine import Engine, SearchRequest, prepare_photo, unit
+from miroir.web.engine import Engine, SearchRequest, photo_vectors, prepare_photo, unit
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +199,7 @@ def _vectors(s3, bucket, index, *, engine: Engine, query, supplied):
     jpeg = prepare_photo(
         s3.get_object(Bucket=bucket, Key=outside_key(index, query.image_id))["Body"].read()
     )
-    a7, a3 = engine.encoders.image(jpeg)
+    a7, a3 = photo_vectors(engine.encoders, jpeg)
     return a7, a3, chroma_spread(jpeg)
 
 

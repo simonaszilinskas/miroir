@@ -46,12 +46,14 @@ class FakeEncoders:
 
     gallery: Floats
 
-    def image(self, jpeg: bytes) -> tuple[Floats, Floats]:
+    def image_a7(self, jpeg: bytes) -> Floats:
         rng = np.random.default_rng(_seed(jpeg))
         row = int(rng.integers(0, self.gallery.shape[0]))
         noise = np.asarray(rng.normal(0.0, 1.0, self.gallery.shape[1]), dtype=np.float32)
-        vector = np.asarray(self.gallery[row] + NOISE * noise, dtype=np.float32)
-        return vector, vector
+        return np.asarray(self.gallery[row] + NOISE * noise, dtype=np.float32)
+
+    def image_a3(self, jpeg: bytes) -> Floats:
+        return self.image_a7(jpeg)
 
     def text(self, text: str) -> Floats:
         rng = np.random.default_rng(_seed(text.encode()))

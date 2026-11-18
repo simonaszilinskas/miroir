@@ -67,7 +67,10 @@ class HeldCosines:
 class _NoWords:
     """Caption words count by BM25 alone here: their text vector weighs nothing."""
 
-    def image(self, jpeg: bytes) -> tuple[Floats, Floats]:
+    def image_a7(self, jpeg: bytes) -> Floats:
+        raise NotImplementedError(str(len(jpeg)))
+
+    def image_a3(self, jpeg: bytes) -> Floats:
         raise NotImplementedError(str(len(jpeg)))
 
     def text(self, text: str) -> Floats:

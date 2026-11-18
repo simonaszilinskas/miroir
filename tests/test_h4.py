@@ -33,7 +33,7 @@ from miroir.records.model import Collection, Record
 from miroir.web.chat import Limits
 from miroir.web.chat_model import ModelError
 from miroir.web.chat_tools import run_tool
-from miroir.web.engine import Engine, SearchRequest
+from miroir.web.engine import Engine, SearchRequest, photo_vectors
 from miroir.web.fake import FakeGuide, LocalBackend, NumpyGallery, ScriptedModel
 from miroir.web.publishable import NotPublishableError, Publishable
 from miroir.web.toolsearch import SearchKind, ToolFilters, ToolQuery
@@ -58,7 +58,7 @@ def _engines() -> tuple[Engine, OfflineWorld, h.RowEncoders]:
 
 
 def _stored(encoders: h.RowEncoders, hidden: tuple[str, ...] = ()) -> StoredQuery:
-    a7, a3 = encoders.image(PHOTO)
+    a7, a3 = photo_vectors(encoders, PHOTO)
     return StoredQuery("q1", PHOTO, a7, a3, hidden)
 
 
