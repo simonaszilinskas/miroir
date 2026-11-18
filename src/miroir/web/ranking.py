@@ -86,7 +86,8 @@ class PhotoRanking:
     this (`rank_photo`), so what is measured is what the site shows."""
 
     e7: Floats
-    e3: Floats
+    e3: Floats | None
+    """None: MegaLoc did not run, its weight being 0 (`Engine` skips it then)."""
     a7_weight: float
     signals: tuple[Signal, ...]
     fused: Floats
@@ -94,14 +95,25 @@ class PhotoRanking:
     def confidence(self, entity: int) -> float:
         """The routed mix of the entity's raw cosines: what "not found" and the card levels
         read (T8 measures it)."""
+        if self.e3 is None:
+            return float(self.e7[entity])
         mixed = weighted(self.e7[entity : entity + 1], self.e3[entity : entity + 1], self.a7_weight)
         return float(mixed[0])
 
 
-def rank_photo(e7: Floats, e3: Floats, a7_weight: float) -> PhotoRanking:
+def rank_photo(e7: Floats, e3: Floats | None, a7_weight: float) -> PhotoRanking:
     """Both models' entity scores in, the photo's fused ranking out (a model weighted 0 is
-    left out, so its -inf cannot remove an entity)."""
-    signals = tuple(s for s in (Signal(e7, a7_weight), Signal(e3, 1 - a7_weight)) if s.weight > 0)
+    left out, so its -inf cannot remove an entity). `e3` None: MegaLoc did not run, which
+    only a weight of 0 for it allows."""
+    if e3 is None and a7_weight < 1:
+        msg = f"MegaLoc weighs {1 - a7_weight} but did not run"
+        raise ValueError(msg)
+    both = (
+        (Signal(e7, a7_weight),)
+        if e3 is None
+        else (Signal(e7, a7_weight), Signal(e3, 1 - a7_weight))
+    )
+    signals = tuple(s for s in both if s.weight > 0)
     return PhotoRanking(e7=e7, e3=e3, a7_weight=a7_weight, signals=signals, fused=fuse(signals))
 
 

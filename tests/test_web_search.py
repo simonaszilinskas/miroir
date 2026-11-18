@@ -18,7 +18,7 @@ from miroir.web import facets, ranking
 from miroir.web.bundle import add_places
 from miroir.web.calibrate import cutoff_for
 from miroir.web.catalog import CATALOG_FILE, Catalog, CatalogData, Filters, write_catalog
-from miroir.web.engine import Engine, SearchRequest, prepare_photo
+from miroir.web.engine import Engine, SearchRequest, photo_vectors, prepare_photo
 from miroir.web.levels import WORDS_ROUTE, Level, Levels, RouteLevels
 from miroir.web.nearby import NEAR_KM, PLACES_FILE, Position, read_places, write_places
 from miroir.web.routing import Bucket, PhotoType, Routing
@@ -453,3 +453,29 @@ def test_places_go_into_a_built_bundle(tmp_path: Path, settings: Settings) -> No
     places = read_places(folder / PLACES_FILE, catalog.entity_ids)
     assert places is not None
     assert places.near(Position(43.6, 1.44)).tolist() == [False, False, True]  # OBJ1, OBJ2, PA1
+
+
+@pytest.mark.parametrize("shade", [10, 50, 90, 130])
+def test_a_photo_megaloc_does_not_weigh_in_skips_it_and_ranks_the_same(shade: int) -> None:
+    """Archive prints of buildings rank by EmbeddingGemma 2 alone: MegaLoc's encoder, crops
+    and rescoring ran for a score the ranking dropped."""
+    engine, encoders = h.engine(building=True)  # the building bucket weighs A7 1.0
+    engine.levels = Levels(routes=(RouteLevels("building", 0.0, 0.01, 0.5, 0.0),))
+    skipped = engine.search(SearchRequest(image=h.photo(shade)))
+    assert (encoders.a7_runs, encoders.a3_runs) == (1, 0)
+    vectors = photo_vectors(encoders, prepare_photo(h.photo(shade)))
+    both = engine.search(SearchRequest(image=h.photo(shade), vectors=vectors))
+    assert skipped.cards == both.cards
+    assert skipped.confidence == both.confidence
+    assert skipped.bucket == both.bucket == "building"
+
+
+def test_a_photo_megaloc_weighs_in_runs_both_models() -> None:
+    engine, encoders = h.engine(building=False)  # the object bucket weighs A7 0.2
+    engine.search(SearchRequest(image=h.photo(10)))
+    assert (encoders.a7_runs, encoders.a3_runs) == (1, 1)
+
+
+def test_ranking_refuses_a_megaloc_that_weighs_but_did_not_run() -> None:
+    with pytest.raises(ValueError, match="did not run"):
+        ranking.rank_photo(np.zeros(3, dtype=np.float32), None, 0.5)
