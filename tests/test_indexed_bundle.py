@@ -19,7 +19,9 @@ from miroir.web.engine import (
     final_a3,
     load_indexed_parts,
     photo_vectors,
+    prepare_photo,
 )
+from miroir.web.routing import PhotoType
 from miroir.web.store import (
     read_a7_scan,
     read_disk_exact,
@@ -160,3 +162,15 @@ def test_add_form_indexes_the_short_crops(tmp_path: Path) -> None:
     index = vi.read_index(tmp_path / vi.CROPS_INDEX_FILE)
     query = (coords[5] / np.linalg.norm(coords[5])).astype(np.float32)
     assert vi.search_rows(index, query, 1, 1)[0] == 5
+
+
+def test_the_indexed_form_skips_megaloc_and_ranks_the_same(tmp_path: Path) -> None:
+    new, _ = _built(tmp_path)
+    assert new.routing.choose(PhotoType.BUILDING, 0.0).a7_weight == 1.0
+    for shade in (10, 90):
+        skipped = new.search(SearchRequest(image=h.photo(shade)))
+        vectors = photo_vectors(new.encoders, prepare_photo(h.photo(shade)))
+        both = new.search(SearchRequest(image=h.photo(shade), vectors=vectors))
+        assert skipped.bucket == "building"
+        assert skipped.cards == both.cards
+        assert skipped.confidence == both.confidence
