@@ -372,6 +372,25 @@ def stored_wake(demo: Demo) -> WakeLink:
     return StoredWake(wake_store(demo.settings))
 
 
+def no_wake_address(_: Demo) -> str | None:
+    return None
+
+
+def deployed_wake_address(demo: Demo) -> str | None:
+    """The wake function's address as Scaleway gives it, or None when there is none or Scaleway
+    does not answer. Read only: it makes nothing."""
+    from miroir.jobs.wake import FunctionsApi  # noqa: PLC0415
+
+    functions = FunctionsApi(demo.settings)
+    try:
+        namespace = functions.namespace()
+        found = None if namespace is None else functions.function(str(namespace["id"]))
+    except (ScalewayError, httpx.HTTPError) as err:
+        logger.warning("could not look for the wake page: %s", err)
+        return None
+    return None if found is None else f"https://{found['domain_name']}"
+
+
 def wake_session_name(session: Session) -> str:
     """Its ledger name. The start names a session, so nothing can bill it twice."""
     return f"{DEMO_NAME}-wake-{session.start:.3f}"
@@ -386,6 +405,9 @@ class Demo:
     clock: Callable[[], float] = time.time
     sleep: Callable[[float], None] = time.sleep
     wake_link: Callable[[Demo], WakeLink] = stored_wake
+    wake_address: Callable[[Demo], str | None] = no_wake_address
+    """Finds the wake page when the notes lost its address: a checkout older than the wake page
+    rewrites `state.json` without the field. The CLI passes `deployed_wake_address`."""
 
     @property
     def ledger(self) -> MachineLedger:
@@ -407,6 +429,7 @@ class Demo:
         now = self.clock()
         if machine is None:
             return state
+        state = self._found_wake(state)
         if state.rest_paid_until is not None and now > state.rest_paid_until:
             hours = (now - state.rest_paid_until) / 3600
             self.ledger.record_cost(
@@ -538,6 +561,16 @@ class Demo:
             link.send_budget(self.budget(state, sessions))
         except WakeUnreachableError as err:
             logger.warning("%s: the wake page keeps its last budget", err)
+
+    def _found_wake(self, state: DemoState) -> DemoState:
+        """The notes with the wake page's address, looked up again when they lost it."""
+        if state.wake_url is not None:
+            return state
+        url = self.wake_address(self)
+        if url is None:
+            return state
+        logger.warning("the notes had lost the wake page's address; found it again: %s", url)
+        return replace(state, wake_url=url)
 
     def _tell_wake(self, state: DemoState) -> None:
         if state.wake_url is None:

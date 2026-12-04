@@ -22,11 +22,11 @@ DemoIndex = Annotated[str, typer.Option("--index", help="Bundle in the index buc
 
 
 def _demo() -> Demo:
-    from miroir.jobs.demo import Demo  # noqa: PLC0415
+    from miroir.jobs.demo import Demo, deployed_wake_address  # noqa: PLC0415
     from miroir.jobs.scaleway import InstanceApi  # noqa: PLC0415
 
     settings = get_settings()
-    return Demo(settings, InstanceApi(settings))
+    return Demo(settings, InstanceApi(settings), wake_address=deployed_wake_address)
 
 
 def _need_demo() -> tuple[Demo, DemoMachine]:

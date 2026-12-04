@@ -1393,3 +1393,33 @@ def test_demo_status_shows_the_wake_page_and_the_old_machine(
     assert f"wake page {WAKE_URL}" in done.output
     assert "old wake machine https://151-115-1-2.sslip.io" in done.output
     assert "at rest €17.59 a month" in done.output  # the test's machine has no crop volume
+
+
+def test_a_lost_wake_address_is_found_again(settings: Settings) -> None:
+    """A checkout older than the wake page rewrites the notes without its address. The next
+    command finds it on Scaleway, bills the page's sessions and sends the page its budget."""
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    write_state(demo.state_path, replace(read_state(demo.state_path), wake_url=None))
+    demo = replace(demo, wake_address=lambda _: WAKE_URL)
+
+    clock.now += HOUR
+    demo.settle(seen(fake))
+
+    assert read_state(demo.state_path).wake_url == WAKE_URL
+    assert len(wake.budgets) == 1
+
+
+def test_with_no_wake_page_found_nothing_is_sent(settings: Settings) -> None:
+    fake, clock = FakeApi(), Clock()
+    wake = FakeWake()
+    demo = with_wake(settings, fake, clock, wake)
+    write_state(demo.state_path, replace(read_state(demo.state_path), wake_url=None))
+    demo = replace(demo, wake_address=lambda _: None)
+
+    clock.now += HOUR
+    demo.settle(seen(fake))
+
+    assert read_state(demo.state_path).wake_url is None
+    assert wake.budgets == []
