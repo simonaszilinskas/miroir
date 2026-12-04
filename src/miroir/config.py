@@ -80,7 +80,7 @@ BUDGET_RESERVE_USD = 5.0
 #: Dollars for all probes together.
 PROBE_BUDGET_USD = 2.0
 #: Euros for all Scaleway GPU machines together (their own ledger).
-SCW_BUDGET_EUR = 200.0
+SCW_BUDGET_EUR = 250.0
 
 #: The variable that moves the data folder (`Settings.data_dir`), e.g. on a Scaleway machine.
 DATA_DIR_VARIABLE = "MIROIR_DATA_DIR"
