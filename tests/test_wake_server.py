@@ -50,7 +50,7 @@ from miroir.jobs.wake_server import (
 )
 from tests.helpers import MemoryStore
 
-PASSWORD = "k7rq-m2xp-9fha"
+PASSWORD = "k7rq-m2xp-9fha"  # gitleaks:allow (made up for the tests)
 SITE = "https://51-159-130-27.sslip.io"
 TARGET = Target("s1", "fr-par-2", SITE, "L4-1-24G")
 FULL = 8 * 0.79
