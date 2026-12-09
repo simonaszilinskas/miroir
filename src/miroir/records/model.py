@@ -18,6 +18,8 @@ class Collection(StrEnum):
     """Objects in buildings. Only in the full export."""
     MUSEO = "museo"
     """Museums (Muséofile): photos of the museum building. Only in the full export."""
+    AUTOR = "autor"
+    """People (architects, artists) with Mémoire photos of them. Only in the ministry's dump."""
 
     @property
     def mongo_collection(self) -> str:
@@ -32,6 +34,7 @@ _MONGO = {
     Collection.MERIMEE: "merimee",
     Collection.PALISSY: "palissy",
     Collection.MUSEO: "museo",
+    Collection.AUTOR: "autor",
 }
 
 #: The bases of the July 2026 exports, which `miroir records build` reads.

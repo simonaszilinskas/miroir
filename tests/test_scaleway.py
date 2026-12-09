@@ -25,6 +25,7 @@ from miroir.jobs.scaleway import (
     ScalewayError,
     gpu_machine,
     leftovers,
+    settle_holds,
 )
 from miroir.jobs.scw_run import build_context, torch_index, worker_env
 from tests.helpers import FIXTURE_EXPORTS
@@ -174,6 +175,79 @@ def test_a_machine_alive_in_another_run_counts_against_the_cap(scw: Settings) ->
     assert ledger.held_eur() == 0.0
     with gpu_machine(scw, cast("InstanceApi", api), public_key="ssh-ed25519 A", max_hours=1):
         pass
+
+
+def test_a_failed_delete_writes_the_cost_and_keeps_the_machine_counted(
+    scw: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api = FakeApi({"fr-par-2"})
+    ledger = MachineLedger(scw.scaleway_dir / "spend.jsonl")
+
+    def stuck(*_args: object) -> None:
+        msg = "server still there"
+        raise RuntimeError(msg)
+
+    def run() -> None:
+        with gpu_machine(scw, cast("InstanceApi", api), public_key="ssh-ed25519 A", max_hours=1):
+            pass
+
+    monkeypatch.setattr(scaleway, "delete_machine", stuck)
+    with pytest.raises(RuntimeError, match="still there"):
+        run()
+    assert ledger.total_eur() > 0.0  # what it cost so far
+    assert ledger.held_eur() == pytest.approx(OFFERS[-1].eur_per_hour)  # it may still bill
+
+
+def _killed_run(scw: Settings, api: FakeApi, *, created: float = 1000.0) -> MachineLedger:
+    """A ledger as a run leaves it when its process is killed with a machine alive."""
+    ledger = MachineLedger(scw.scaleway_dir / "spend.jsonl", alive=lambda _pid: False)
+    server = api.create_server(L4, "miroir-1", [])
+    hold = ledger.open_hold(2.0, 5.0, "miroir-1")
+    ledger.started(hold, str(server["id"]), L4, created, created + 3600)
+    return ledger
+
+
+def test_a_killed_runs_machine_stays_counted_until_settled(scw: Settings) -> None:
+    api = FakeApi({"fr-par-2"})
+    ledger = _killed_run(scw, api)
+    assert ledger.held_eur() == pytest.approx(2.0)
+    assert settle_holds(cast("InstanceApi", api), ledger, clock=lambda: 2000.0) == []  # alive
+    assert ledger.held_eur() == pytest.approx(2.0)
+
+
+def test_a_killed_runs_machine_is_billed_to_its_end_once_gone(scw: Settings) -> None:
+    api = FakeApi({"fr-par-2"})
+    ledger = _killed_run(scw, api)
+    api.servers.clear()
+    settled = settle_holds(cast("InstanceApi", api), ledger, clock=lambda: 1600.0)
+    assert settled == ["miroir-1"]
+    assert ledger.held_eur() == 0.0
+    # Ten minutes of life when it was settled: at most that is owed, not its whole hold.
+    assert ledger.total_eur() == pytest.approx(L4.eur_per_hour / 6, abs=1e-3)
+    assert settle_holds(cast("InstanceApi", api), ledger) == []  # once only
+
+
+def test_settling_counts_only_what_the_ledger_lacks(scw: Settings) -> None:
+    api = FakeApi({"fr-par-2"})
+    ledger = _killed_run(scw, api)
+    ledger.record("miroir-1", L4, 300.0, "test")  # written when the delete failed
+    api.servers.clear()
+    settle_holds(cast("InstanceApi", api), ledger, clock=lambda: 1600.0)
+    assert ledger.total_eur() == pytest.approx(L4.eur_per_hour / 6, abs=1e-3)
+
+
+def test_settling_caps_a_lost_machines_life_at_its_deadline(scw: Settings) -> None:
+    api = FakeApi({"fr-par-2"})
+    ledger = _killed_run(scw, api)
+    api.servers.clear()
+    settle_holds(cast("InstanceApi", api), ledger, clock=lambda: 99_000.0)
+    assert ledger.total_eur() == pytest.approx(L4.eur_per_hour, abs=1e-3)
+
+
+def test_holds_written_before_this_change_still_end_with_their_process(tmp_path: Path) -> None:
+    path = tmp_path / "spend.jsonl"
+    path.write_text('{"hold": "old", "hold_eur": 3.0, "pid": 7}\n')
+    assert MachineLedger(path, alive=lambda _pid: False).held_eur() == 0.0
 
 
 def test_leftovers_are_miroir_servers_and_loose_volumes_and_ips() -> None:

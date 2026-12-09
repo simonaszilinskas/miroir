@@ -14,6 +14,7 @@ Used on the Mac (bucket creation, index upload) and on the machine (`miroir.remo
 
 from __future__ import annotations
 
+import errno
 import logging
 import time
 from collections.abc import Callable, Iterable, Iterator
@@ -54,6 +55,10 @@ def endpoint(settings: Settings) -> str:
     return f"https://s3.{settings.scw_region}.scw.cloud"
 
 
+#: Seconds of silence from Object Storage before a read gives up (boto3's default is 60).
+READ_TIMEOUT_S = 180
+
+
 def s3_client(settings: Settings, connections: int = TRANSFERS) -> S3Client:
     """A boto3 client for the project's region, `connections` requests at once. Keys come
     from the settings, never the shell."""
@@ -71,6 +76,7 @@ def s3_client(settings: Settings, connections: int = TRANSFERS) -> S3Client:
         request_checksum_calculation="when_required",
         response_checksum_validation="when_required",
         retries={"max_attempts": 12, "mode": "standard"},
+        read_timeout=READ_TIMEOUT_S,
     )
     return boto3.client(  # pyright: ignore[reportUnknownMemberType]
         "s3",
@@ -167,7 +173,12 @@ def link_siblings(client: S3Client, bucket: str, root: Path, prefix: str) -> int
             if _same(source, item.size):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.unlink(missing_ok=True)
-                path.hardlink_to(source)
+                try:
+                    path.hardlink_to(source)
+                except OSError as err:
+                    if err.errno != errno.EXDEV:
+                        raise
+                    continue  # the bundle has a disk of its own: this file comes down
                 linked += 1
                 break
     logger.info("%s: %d files linked from %s", prefix, linked, [s.name for s in siblings])

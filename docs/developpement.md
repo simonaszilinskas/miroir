@@ -9,7 +9,7 @@ How to set up the repository, run the checks and use the `miroir` command. Rules
 Requirements: Python 3.12 and [uv](https://docs.astral.sh/uv/).
 
 ```sh
-uv sync                  # base, dev tools and the api, fetch, scaleway extras (no torch)
+uv sync                  # base, dev tools and the api, fetch, index, scaleway extras (no torch)
 cp .env.example .env     # then set the two directories below
 make check               # ruff format check, ruff lint, pyright strict, pytest
 make ui                  # the site's page (web-ui/, needs Node 20+): built into src/miroir/web/ui/
@@ -24,24 +24,15 @@ website; `scaleway` its machines. `tests/test_extras.py` checks those bounds.
 
 ## Settings
 
-Every setting is read by `src/miroir/config.py`, from the environment or from `.env`
-(see [.env.example](../.env.example)).
+Every setting is read by `src/miroir/config.py`, from the environment or from `.env`: see
+[.env.example](../.env.example) and `config.py` for the names. Three rules a setting cannot say:
 
-| Variable | What it is |
-|---|---|
-| `MIROIR_EXPORTS_DIR` | POP exports, one folder per base (`joconde`, `memoire`, `rose-valand`). Read only |
-| `MIROIR_DATA_DIR` | Where builds, test sets, vectors and indexes go (default `~/miroir-data`). Never inside the repository |
-| `OPENROUTER_API_KEY` | Models served by OpenRouter |
-| `MISTRAL_API_KEY` | Mistral Large 4 on Mistral's own API, for the agentic search when `OPENROUTER_API_KEY` is not set (OpenRouter wins when both are) |
-| `HF_TOKEN` | Gated model weights, read on a Scaleway machine |
-| `SCW_ACCESS_KEY`, `SCW_SECRET_KEY`, `SCW_DEFAULT_PROJECT_ID`, `SCW_DEFAULT_REGION`, `SCW_DEFAULT_ZONE` | Scaleway: GPU machines and Object Storage (the scw CLI's own names) |
-| `MIROIR_SCW_BUDGET_EUR` | Cap on all Scaleway GPU machines together, in euros (at most `SCW_BUDGET_EUR`, 200); their own ledger, `~/miroir-data/scaleway/spend.jsonl` |
-| `MIROIR_SCW_BUCKET_PREFIX` | Start of the bucket names (default `miroir`). Bucket names are shared by every Scaleway customer, so a taken name needs another prefix |
-| `MIROIR_BUDGET_USD` | Spending cap for paid model runs in dollars (OpenRouter; Modal too before 2026-11-03). Scaleway machines have their own cap. The caps are constants in `config.py` (`BUDGET_USD`, `BUDGET_RESERVE_USD`, `PROBE_BUDGET_USD`, `SCW_BUDGET_EUR`): a variable may lower one; set above it, every command stops. The old name `MIROIR_OPENROUTER_BUDGET_USD` still works |
-| `MIROIR_APP_PASSWORD`, `MIROIR_SESSION_SECRET` | The prototype website's shared password and cookie key (`miroir web secret`; `miroir demo install` sends the password to the demo machine) |
-| `MIROIR_MCP_TOKENS` | The MCP connector's tokens, `name=token,...` (`miroir web mcp-token <name>`; `miroir demo install` sends them; prototype.md, "Utiliser MIROIR depuis ChatGPT ou Claude") |
-| `MIROIR_CHAT_CONVERSATION_USD`, `MIROIR_CHAT_DAY_USD` | Spending caps of the agentic search, per conversation and per day in dollars (defaults 0.10 and 2) |
-| `MIROIR_CAPTION_DAY_USD` | Cap per day, in dollars, on captions the hosted model reads where there is no GPU (default 0.50). 0 turns the reader off: nothing is sent, and the page says captions are not read (then `demo install`) |
+- `MIROIR_DATA_DIR` (builds, test sets, vectors, indexes; default `~/miroir-data`) is never inside
+  the repository.
+- The spending caps are constants in `config.py`; a variable may only lower one. Set above it,
+  every command stops.
+- Bucket names are shared by every Scaleway customer, so a taken name needs another
+  `MIROIR_SCW_BUCKET_PREFIX` (default `miroir`).
 
 Data and images are never stored in the repository. Secrets are never committed.
 
@@ -53,14 +44,7 @@ run on a Scaleway GPU machine or on OpenRouter (on Modal before 2026-11-03).
 
 ```sh
 uv run miroir records build      # exports -> records.parquet + images.parquet (about 6 s)
-uv run miroir records build-full # full POP export -> full-pop/ tables, counts, image lists (2 min)
-uv run miroir testsets build     # records -> test sets T1, T3, T5, T8 + galleries (about 1 s)
-uv run miroir testsets commons   # Commons photos -> T2, T2b, T8c (cached; 20 s)
-uv run miroir embed scw --option A7-embeddinggemma-2-512 --probe   # open model on a Scaleway GPU
-uv run miroir eval run ...       # score a vector run on a test set (technical spec §7.2)
-uv run miroir eval summary       # rebuild the results table in docs/results.md
 uv run miroir web dev            # the website at http://localhost:8000 with fake models
-uv run miroir web mcp-token NAME # a token for the MCP connector (ChatGPT, Claude), kept in .env
 ```
 
 To put the website online: see [prototype.md](prototype.md), section Hosting.
@@ -83,20 +67,12 @@ Paris has none). Each command starts a machine, builds the job image on it from
 with its volume and IP: on success, on error and on Ctrl-C. The machine also deletes itself at
 `--max-hours`, even if the Mac is gone. Every machine carries the `miroir` tag, so
 `miroir scw ps` finds anything left behind and `miroir scw cleanup` deletes it. The
-machines that live on are the website's demo machine and, until it is removed, the old wake
-machine (`miroir demo`, prototype.md, section Hosting): `scw ps` lists them as `demo` and `wake`,
-and `scw cleanup` leaves them alone. The wake page itself is a Serverless Function, not a
+machine that lives on is the website's demo machine (`miroir demo`, prototype.md, section
+Hosting): `scw ps` lists it as `demo`, and `scw cleanup` leaves it alone. The old wake machine
+was removed on 2026-11-16. The wake page itself is a Serverless Function, not a
 machine: `miroir demo wake` deploys it, and `make check` tests it with no network.
 
-Four Object Storage buckets hold the files the machines and the website read
-(`src/miroir/jobs/objects.py`):
-
-| Bucket | Holds |
-|---|---|
-| `miroir-weights` | Hugging Face and torch model caches |
-| `miroir-images` | POP images at 512 px |
-| `miroir-index` | The website's index bundles |
-| `miroir-wake` | The wake page's journal and budget (a few kilobytes) |
+The buckets the machines and the website read are listed in `src/miroir/jobs/objects.py`.
 
 ```sh
 uv run miroir scw buckets        # create the buckets (once)
@@ -109,11 +85,6 @@ uv run miroir scw ps             # machines, loose volumes and IPs left behind; 
 uv run miroir scw cleanup        # delete them (asks first; --yes does not)
 ```
 
-Every command that runs a GPU job starts its own machine: `embed scw`, `embed f2`,
-`embed extra`, `embed images`, `eval r4 embed` and `words embed`.
-`--max-hours` sets a machine's longest life: 1 hour for `scw up`, `scw smoke`, `web dev --scw`
-and `words embed`; 2 for the `embed` commands.
-
 **Money.** Each machine's life goes to its own ledger, `~/miroir-data/scaleway/spend.jsonl`,
 in euros, rounded up to the minute. It is kept apart from the dollar budget (`MIROIR_BUDGET_USD`):
 another account pays. Before it starts a machine, the command adds the dearest offer's price
@@ -123,12 +94,10 @@ life stays held in the ledger until it is deleted and written down. The plan all
 (search-levels.md); raising the cap is a project decision: `SCW_BUDGET_EUR` in `config.py`.
 
 The prices are typed by hand into `OFFERS` in `src/miroir/jobs/scaleway.py` (euros an hour
-without VAT, rounded up). The Instance API gives none, but Scaleway's public catalogue does,
-with no key: `https://api.scaleway.com/product-catalog/v2alpha1/public-catalog/products`. Read
-on 2026-11-03: L4-1-24G €0.013125 a minute (€0.7875 an hour; the table had €0.75 until then,
-so earlier L4 lines of the ledger are 5% low), L40S-1-48G €0.024498 a minute (€1.47; it had
-€1.40), POP2-HM-16C-128G €0.824 an hour (it has €1.05), block storage €0.00013 per GB an
-hour, a flexible IPv4 €0.005 an hour.
+without VAT, rounded up): the Instance API gives none. Scaleway's public catalogue does,
+with no key: `https://api.scaleway.com/product-catalog/v2alpha1/public-catalog/products`. The
+table had the L4 at €0.75 an hour until 2026-11-03, so earlier L4 lines of the ledger are 5% low. `OFFERS` still holds POP2-HM-16C-128G at €1.05
+an hour, above the catalogue's €0.824 of that day.
 
 Smoke test, 2026-11-02, L4-1-24G in fr-par-2: every A7 and A3 vector matched the July Modal
 vectors (cosine 1.0000); 6 minutes of machine, €0.08.
@@ -145,11 +114,9 @@ uv run miroir scw pop-index      # the pop-all bundle, on a machine with 128 GB 
 uv run miroir scw pop-coverage   # which records have vectors, and why the others do not
 ```
 
-`pop-download` stores every distinct image file at most 1,024 px on its long side
-(`full/<id[:2]>/<id>.jpg`; POP serves no larger file). `pop-embed` embeds the files July did
-not, in 4,096 pieces (`--first`, `--last`), with July's preprocessing (512 px JPEG);
-`--check` embeds that many July files again to compare. Each machine also deletes itself at
-`--max-hours`.
+`uv run miroir scw stock-run` starts GPU jobs as stock appears, each range of pieces on its own
+machine, and starts nothing past `--stop-eur`. A job with no process left is marked failed, and
+`failures/<job>-death.txt` in the images bucket keeps its exit code and the kernel's log.
 
 How the first full build ran (2026-11-03), and how to run it again:
 
@@ -201,9 +168,6 @@ uv run miroir scw crop-measure --index <bundle>-cpu --cpu  # the same on the ser
   on 7 processes (cutting holds Python's lock: on threads it ran on one core).
 - Speeds on all of POP: an L40S about 370 crops a second, an L4 about 190 (reading the files,
   not the GPU, held them back). The whole run: 3 h 50 min on one L40S and six L4, €23.39.
-- `crop-bundle` runs on the Mac: it downloads the coordinates (10 GB), writes the crop files,
-  copies `pop-all` and the whole vectors into `pop-all-crops/` bucket to bucket, and sends
-  the crop files.
 - `crop-measure` mounts a 200 GB volume for the whole vectors on the job machine, as the
   demo machine needs one (`miroir demo crops`).
 

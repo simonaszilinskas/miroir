@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import logging
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -155,12 +156,19 @@ def _crops_fit() -> bool:
     )
 
 
-def load_search(directory: Path, captions: CaptionReader | None = None) -> Engine:
+def load_search(
+    directory: Path,
+    captions: CaptionReader | None = None,
+    on_stage: Callable[[str], None] | None = None,
+) -> Engine:
     """Everything a search container needs, loaded once at start. A bundle with a form
     (`miroir.web.vector_index`) needs no GPU and uses none. Otherwise, without a GPU that has
     room for them, crops stay in host memory and the CPU scores them."""
     if read_form(directory) is not None:
-        return load_engine(directory, QueryModels(), None, captions)
+        models = QueryModels()
+        if on_stage is not None:
+            on_stage("models")
+        return load_engine(directory, models, None, captions, on_stage=on_stage)
     gallery = GpuGallery(directory)
     crops = GpuCrops(directory) if has_crops(directory) and _crops_fit() else None
     return load_engine(directory, QueryModels(), gallery, captions, crops)

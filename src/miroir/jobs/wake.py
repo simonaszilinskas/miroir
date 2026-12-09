@@ -175,7 +175,7 @@ def prepare_art(settings: Settings, s3: S3Client) -> int:
     return len(art_names())
 
 
-def function_spec(demo: Demo, machine: DemoMachine) -> JSON:
+def function_spec(demo: Demo, machine: DemoMachine, kind: str | None = None) -> JSON:
     """The function's settings. Holds secrets: never log it."""
     assert machine.address is not None
     settings = demo.settings
@@ -193,7 +193,7 @@ def function_spec(demo: Demo, machine: DemoMachine) -> JSON:
             "WAKE_SERVER_ID": machine.server_id,
             "WAKE_ZONE": machine.zone,
             "WAKE_SITE_URL": site_url(machine.address),
-            "WAKE_TYPE": DEMO_OFFER.commercial_type,
+            "WAKE_TYPE": kind or DEMO_OFFER.commercial_type,
             "WAKE_REGION": settings.scw_region,
             "WAKE_BUCKET": bucket_name(settings, Bucket.WAKE),
         },
@@ -235,10 +235,11 @@ def deploy_wake(
     functions: FunctionsApi,
     *,
     bucket: Callable[[Settings], None] = make_bucket,
+    kind: str | None = None,
 ) -> str:
     """Make or refresh the function. Refused when one full session would pass the cap. The
     budget goes first: a page with no budget refuses to wake. Returns the page's address."""
-    spec = function_spec(demo, machine)
+    spec = function_spec(demo, machine, kind)
     code = wake_zip(demo.settings)
     state = demo.settle(machine)
     demo.check_budget(demo.settings.demo_max_hours)

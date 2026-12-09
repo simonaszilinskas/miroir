@@ -372,12 +372,20 @@ def _name_key(item: tuple[str, int]) -> str:
     return facets.fold(item[0])
 
 
+#: Where the site serves a photo a browser may not fetch itself (`miroir.web.app.photo`).
+PLAIN_HTTP_ROUTE = "/api/photo"
+
+
 def display_url(image: CatalogImage, side: int) -> str:
     """URL a browser loads for an image: the file itself, or a IIIF copy for big POP files.
 
     Rose Valland files are full-size scans; the IIIF service serves them scaled. Joconde and
-    Mémoire files are already small. Commons photos come with their own thumbnail URL.
+    Mémoire files are already small. Commons photos come with their own thumbnail URL. A
+    file on a host without https (`www2.culture.gouv.fr`) goes through the site: a page
+    served over https may not load it.
     """
+    if image.url.startswith("http://"):
+        return f"{PLAIN_HTTP_ROUTE}/{quote(image.image_id, safe='')}"
     prefix = f"{POP_ASSET_HOST}/"
     if image.source is Source.POP and "/mnr/" in image.url and image.url.startswith(prefix):
         path = unquote(image.url.removeprefix(prefix))

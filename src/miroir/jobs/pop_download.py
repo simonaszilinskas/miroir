@@ -31,7 +31,7 @@ import pyarrow.parquet as pq
 from PIL import Image as PILImage
 from PIL import ImageFile, UnidentifiedImageError
 
-from miroir.config import Settings
+from miroir.config import POP_ASSET_HOST, Settings
 from miroir.images.fetch import iiif_url, to_jpeg
 from miroir.jobs.bulk import (
     FULL_LONG_SIDE,
@@ -129,6 +129,30 @@ class Pacer:
         logger.warning("server busy (%s): every thread pauses %.0f s", why, self._pause)
 
 
+class Throttle:
+    """At most `rate` requests a second, over every thread that shares it."""
+
+    def __init__(
+        self,
+        rate: float,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._gap = 1.0 / rate
+        self._clock = clock
+        self._sleep = sleep
+        self._lock = threading.Lock()
+        self._next = 0.0
+
+    def wait(self) -> None:
+        with self._lock:
+            now = self._clock()
+            start = max(now, self._next)
+            self._next = start + self._gap
+        if start > now:
+            self._sleep(start - now)
+
+
 class Downloader:
     def __init__(self, http: httpx.Client, s3: S3Client, bucket: str, pacer: Pacer) -> None:
         self._http = http
@@ -158,6 +182,9 @@ class Downloader:
         first = self.get(item.url)
         if isinstance(first, httpx.Response) and first.status_code == 200:
             return first.content, "asset", None
+        on_pop = item.url.startswith(f"{POP_ASSET_HOST}/")
+        if isinstance(first, httpx.Response) and first.status_code == 404 and not on_pop:
+            return None, "", Outcome(item.image_id, item.collection, "missing")
         if isinstance(first, httpx.Response) and first.status_code == 404:
             second = self.get(iiif_url(item.url, FULL_LONG_SIDE))
             if isinstance(second, httpx.Response) and second.status_code == 200:
@@ -232,10 +259,12 @@ def _truncated(data: bytes) -> bytes:
 _TRUNCATED = threading.Lock()
 
 
-def read_image_list(s3: S3Client, bucket: str, shard: int, of: int) -> list[Item]:
+def read_image_list(
+    s3: S3Client, bucket: str, shard: int, of: int, list_key: str = IMAGE_LIST_KEY
+) -> list[Item]:
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "images.parquet"
-        s3.download_file(bucket, IMAGE_LIST_KEY, str(path))
+        s3.download_file(bucket, list_key, str(path))
         table = pq.read_table(path, columns=["image_id", "url", "collection"]).to_pydict()  # pyright: ignore[reportUnknownMemberType]
     return [
         Item(i, u, c)
@@ -248,26 +277,46 @@ def stored_ids(s3: S3Client, bucket: str, shard: int, of: int) -> set[str]:
     return {Path(s.key).stem for p in shard_prefixes(shard, of) for s in listing(s3, bucket, p)}
 
 
-def run_download(settings: Settings, *, shard: int, of: int, workers: int) -> JobStatus:
-    """Fetch and store this shard's missing images. Returns the final status."""
+def run_download(
+    settings: Settings,
+    *,
+    shard: int,
+    of: int,
+    workers: int,
+    job: str = JOB,
+    list_key: str = IMAGE_LIST_KEY,
+    rate: float = 0.0,
+) -> JobStatus:
+    """Fetch and store this shard's missing images. Returns the final status. `rate`, when
+    set, caps this process's requests a second, redirects and tries included."""
     s3 = s3_client(settings)
     bucket = bucket_name(settings, Bucket.IMAGES)
-    items = read_image_list(s3, bucket, shard, of)
+    items = read_image_list(s3, bucket, shard, of, list_key)
     have = stored_ids(s3, bucket, shard, of)
     todo = [i for i in items if i.image_id not in have]
-    status = JobStatus(JOB, shard, of, total=len(todo), note=f"{len(have):,} already stored")
+    status = JobStatus(job, shard, of, total=len(todo), note=f"{len(have):,} already stored")
     logger.info(
         "shard %d/%d: %d images, %d stored, %d to do", shard, of, len(items), len(have), len(todo)
     )
-    failures = Path(tempfile.gettempdir()) / f"failures-{JOB}-{shard}.jsonl"
+    failures = Path(tempfile.gettempdir()) / f"failures-{job}-{shard}.jsonl"
     failures.write_text("")
     pacer = Pacer()
     counts: Counter[str] = Counter()
     limits = httpx.Limits(max_connections=workers, max_keepalive_connections=workers)
     headers = {"User-Agent": "miroir (ministere de la Culture, recherche visuelle POP)"}
     last = 0.0
+    hooks: dict[str, list[Callable[[httpx.Request], None]]] = {}
+    if rate > 0:
+        throttle = Throttle(rate)
+        hooks["request"] = [lambda _request: throttle.wait()]
     with (
-        httpx.Client(timeout=60.0, limits=limits, follow_redirects=True, headers=headers) as http,
+        httpx.Client(
+            timeout=60.0,
+            limits=limits,
+            follow_redirects=True,
+            headers=headers,
+            event_hooks=hooks,
+        ) as http,
         failures.open("a") as out,
     ):
         downloader = Downloader(http, s3, bucket, pacer)
@@ -295,7 +344,9 @@ def _report(  # noqa: PLR0917 (one call site)
     failures: Path,
 ) -> JobStatus:
     status = status.now(counts={**dict(counts), "busy_pauses": pacer.trips})
-    s3.put_object(Bucket=bucket, Key=status_key(JOB, status.shard), Body=status.to_json().encode())
-    s3.upload_file(str(failures), bucket, failures_key(JOB, status.shard))
+    s3.put_object(
+        Bucket=bucket, Key=status_key(status.job, status.shard), Body=status.to_json().encode()
+    )
+    s3.upload_file(str(failures), bucket, failures_key(status.job, status.shard))
     logger.info("%s", status.line())
     return status

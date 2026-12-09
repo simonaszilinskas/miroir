@@ -13,7 +13,7 @@ goes through it.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,6 +22,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import ConfigDict
 
+from miroir.commons.model import is_commons_image
 from miroir.config import Settings
 from miroir.eval.scoring import first_rank
 from miroir.eval.sets import Query, cluster_of, load_queries
@@ -186,13 +187,19 @@ def query_sets(
         have = set(runs[0].ids) & set(runs[1].ids)
         if runs is gallery:
             have &= in_bundle
-        kept = [q for q in asked if q.query_image_id in have]
+        kept = [q for q in asked if q.query_image_id in have and q.query_image_id in chroma]
         if len(kept) < len(asked):
             logger.info(
                 "%s: %d of %d queries have no vector", set_id, len(asked) - len(kept), len(asked)
             )
         out[set_id] = asked_set(set_id, kept, runs, catalog=catalog, chroma=chroma)
     return out
+
+
+def usable_photos(photos: Iterable[str], catalog: Catalog) -> list[str]:
+    """The query photos worth fetching: `query_sets` leaves out a POP photo not in the bundle,
+    and a table built later may no longer list it at all."""
+    return [p for p in photos if is_commons_image(p) or p in catalog.image_row]
 
 
 def tune_sets(settings: Settings, spec: IndexSpec, catalog: Catalog) -> dict[str, AskedSet]:
@@ -209,14 +216,15 @@ def tune_sets(settings: Settings, spec: IndexSpec, catalog: Catalog) -> dict[str
     )
     set_ids = (*POP_SETS, *(COMMONS_SETS if commons else ()))
     queries = {s: load_queries(settings, s, "tune") for s in set_ids}
-    photos = list(dict.fromkeys(q.query_image_id for qs in queries.values() for q in qs))
+    wanted = dict.fromkeys(q.query_image_id for qs in queries.values() for q in qs)
+    photos = usable_photos(wanted, catalog)
+    logger.info("%d of %d query photos are in the bundle", len(photos), len(wanted))
     gallery = (
         read_vectors(settings.vectors_path(spec.a7_run)),
         read_vectors(settings.vectors_path(spec.a3_run)),
     )
-    return query_sets(
-        catalog, queries, gallery=gallery, commons=commons, chroma=query_chroma(settings, photos)
-    )
+    chroma = query_chroma(settings, photos, may_fail=spec.query_photos_may_fail)
+    return query_sets(catalog, queries, gallery=gallery, commons=commons, chroma=chroma)
 
 
 @dataclass(frozen=True, slots=True)

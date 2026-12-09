@@ -24,6 +24,7 @@ from miroir.web.measure import (
     SiteBundle,
     query_sets,
     site_search,
+    usable_photos,
 )
 from miroir.web.routing import (
     GUESS_FILE,
@@ -214,6 +215,24 @@ def test_a_set_with_no_query_left_is_asked_empty_not_a_crash() -> None:
     assert sets["T1"].a3.shape == (0, 12)
     assert site_search(bundle, sets["T1"], top=3) == []
     assert score_sets(bundle, sets) == {}
+
+
+def test_a_query_whose_photo_could_not_be_read_is_left_out() -> None:
+    bundle, _, a7, a3 = _pair(building=True)
+    run7, run3 = _run(a7), _run(a3)
+    known = next(i for i in run7.ids if i in bundle.catalog.image_row)
+    query = Query("q", "T1", "PA1", known, ("PA1",), ())
+    sets = query_sets(
+        bundle.catalog, {"T1": [query]}, gallery=(run7, run3), commons=None, chroma={}
+    )
+    assert sets["T1"].query_ids == ()
+
+
+def test_only_photos_a_query_can_use_are_fetched() -> None:
+    bundle, _, a7, _a3 = _pair(building=True)
+    known = next(i for i in _run(a7).ids if i in bundle.catalog.image_row)
+    picked = usable_photos([known, "gone-with-its-file", "commons-1"], bundle.catalog)
+    assert picked == [known, "commons-1"]
 
 
 def test_a_colour_building_photo_goes_to_the_colour_bucket() -> None:

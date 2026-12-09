@@ -75,6 +75,8 @@ class FieldMap:
     """First non-empty value wins, kept as written."""
     drop_renamed_copies: bool = False
     """Skip bucket copies of an image the record holds (`ImageSkip.RENAMED_COPY`)."""
+    web_links: bool = False
+    """Keep web addresses as images (the ministry's dump lists files on other sites)."""
 
 
 def _memoire_entity_id(raw: RawRecord) -> str:
@@ -102,16 +104,19 @@ def _rights(raw: RawRecord, code: str) -> str | None:
     return value.strip().lower() if isinstance(value, str) else None
 
 
+#: Mémoire `DIFF` values that allow reproduction. Empty is how POP writes no restriction.
+MEMOIRE_OPEN_RIGHTS = frozenset({"", "communication libre"})
+
+
 def _joconde_publishable(raw: RawRecord) -> bool:
     diffu = _rights(raw, "DIFFU")
     return diffu is not None and "non" not in {part.strip() for part in diffu.split(";")}
 
 
 def _memoire_publishable(raw: RawRecord) -> bool:
-    # DIFF values seen: "", "reproduction soumise à autorisation du titulaire ...",
-    # "communication libre, reproduction soumise à autorisation".
-    diff = _rights(raw, "DIFF")
-    return diff is not None and "autorisation" not in diff
+    # Any other value closes the record: the dump of 2026-11-05 also holds "reproduction
+    # soumise à autorisation...", "tous droits réservés" and "reproduction interdite".
+    return _rights(raw, "DIFF") in MEMOIRE_OPEN_RIGHTS
 
 
 def memoire_rights_known(raw: RawRecord) -> bool:
@@ -205,8 +210,9 @@ def full_field_maps(rights: Rights) -> dict[Collection, FieldMap]:
         return _ref(raw) in rights.joconde_open
 
     def photos_open(raw: RawRecord) -> bool:
-        # Paths that are no image (links, documents) are skipped by `map_record` and ignored.
-        paths = [path for path in _values(raw, "IMG") if skip_reason(path) is None]
+        # Paths that are no image are skipped by `map_record` and ignored. A web link is an
+        # image with no rights source, so it closes the record.
+        paths = [path for path in _values(raw, "IMG") if skip_reason(path, web_links=True) is None]
         for path in paths:
             parts = path.split("/")
             if parts[0] != "memoire" or len(parts) < 3 or parts[1] not in rights.memoire_open:
@@ -263,6 +269,27 @@ def full_field_maps(rights: Rights) -> dict[Collection, FieldMap]:
     }
 
 
+def dump_field_maps(memoire_open: frozenset[str]) -> dict[Collection, FieldMap]:
+    """Field maps for the ministry's dump. It has what the full export lacked: Joconde's own
+    `DIFFU`, and Autor. Rose Valland reads as before; Muséofile is not in it."""
+    maps = full_field_maps(Rights(joconde_open=frozenset(), memoire_open=memoire_open))
+    maps[Collection.JOCONDE] = replace(maps[Collection.JOCONDE], publishable=_joconde_publishable)
+    maps[Collection.AUTOR] = FieldMap(
+        title=("NOMPRENOM", "NOM"),
+        description=("BIO",),
+        denomination=("FONC",),
+        domain=(),
+        authors=(),
+        period=(),
+        region=(),
+        departement=(),
+        commune=(),
+        images="IMG",
+        publishable=maps[Collection.MERIMEE].publishable,
+    )
+    return {c: replace(m, web_links=True) for c, m in maps.items()}
+
+
 def map_record(collection: Collection, raw: RawRecord, fmap: FieldMap | None = None) -> MapResult:
     """Map one export line with the base's July field map, or with `fmap` when given."""
     fmap = fmap or FIELD_MAPS[collection]
@@ -276,7 +303,9 @@ def map_record(collection: Collection, raw: RawRecord, fmap: FieldMap | None = N
     if not paths:
         # The export then puts a 1x1 GIF data URL in imageUrl: count it as a placeholder.
         paths = [_text(raw, "imageUrl")]
-    kept, image_skips = _select_images(paths, drop_renamed_copies=fmap.drop_renamed_copies)
+    kept, image_skips = _select_images(
+        paths, drop_renamed_copies=fmap.drop_renamed_copies, web_links=fmap.web_links
+    )
     if not kept:
         return MapResult(record=None, record_skip=RecordSkip.NO_IMAGE, image_skips=image_skips)
 
@@ -306,7 +335,7 @@ def map_record(collection: Collection, raw: RawRecord, fmap: FieldMap | None = N
 
 
 def _select_images(
-    paths: Iterable[str], *, drop_renamed_copies: bool = False
+    paths: Iterable[str], *, drop_renamed_copies: bool = False, web_links: bool = False
 ) -> tuple[list[str], tuple[ImageSkip, ...]]:
     ordered = list(paths)
     if drop_renamed_copies:
@@ -317,7 +346,7 @@ def _select_images(
     keys: set[str] = set()
     skips: list[ImageSkip] = []
     for path in ordered:
-        reason = skip_reason(path)
+        reason = skip_reason(path, web_links=web_links)
         if reason is None and bucket_key(path) in files:
             reason = ImageSkip.DUPLICATE
         if reason is None and drop_renamed_copies and copy_key(path) in keys:

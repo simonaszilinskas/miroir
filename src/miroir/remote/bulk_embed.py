@@ -34,9 +34,11 @@ from miroir.images.fetch import to_jpeg
 from miroir.jobs.bulk import (
     FULL_PREFIX,
     JULY_LIST_KEY,
+    VECTORS_ROOT,
     JobState,
     JobStatus,
     check_key,
+    embed_job,
     failures_key,
     full_key,
     piece_key,
@@ -165,17 +167,18 @@ def run_embed(
     a3_batch: int,
     check: int = 0,
     a7_trials: Sequence[tuple[int, int]] = (),
+    root: str = VECTORS_ROOT,
+    skip_key: str = JULY_LIST_KEY,
 ) -> JobStatus:
-    """Embed pieces `first` to `last` (inclusive) not yet written."""
+    """Embed pieces `first` to `last` (inclusive) not yet written, under `root`. Files listed
+    at `skip_key` have their vectors already."""
     s3 = s3_client(settings)
     bucket = bucket_name(settings, Bucket.IMAGES)
-    job = f"embed-{first}-{last}"
+    job = embed_job(first, last, root)
     weights = Path(WEIGHTS_MOUNT)
     download_tree(s3, bucket_name(settings, Bucket.WEIGHTS), weights)
-    july = _july(s3, bucket)
-    written = [
-        {Path(s.key).stem for s in listing(s3, bucket, f"vectors/{o.id}/")} for o in (A7, A3)
-    ]
+    july = _july(s3, bucket, skip_key)
+    written = [{Path(s.key).stem for s in listing(s3, bucket, f"{root}/{o.id}/")} for o in (A7, A3)]
     done = written[0] & written[1]
     todo = [piece_prefix(p) for p in range(first, last + 1) if piece_prefix(p) not in done]
     note = f"{last - first + 1 - len(todo)} pieces already written"
@@ -206,7 +209,7 @@ def run_embed(
             for option, vectors in ((A7, a7), (A3, a3)):
                 buffer = io.BytesIO()
                 np.savez(buffer, ids=kept_ids, vectors=vectors)
-                key = piece_key(option.id, prefix3)
+                key = piece_key(option.id, prefix3, root)
                 s3.put_object(Bucket=bucket, Key=key, Body=buffer.getvalue())
             progress.report(s3, bucket, models)
     except Exception:
@@ -218,10 +221,10 @@ def run_embed(
     return progress.status
 
 
-def _july(s3, bucket: str) -> frozenset[str]:
+def _july(s3, bucket: str, key: str = JULY_LIST_KEY) -> frozenset[str]:
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "july.txt"
-        s3.download_file(bucket, JULY_LIST_KEY, str(path))
+        s3.download_file(bucket, key, str(path))
         return frozenset(path.read_text().split())
 
 

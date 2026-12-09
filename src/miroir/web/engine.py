@@ -11,6 +11,7 @@ import io
 import json
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
@@ -504,7 +505,7 @@ class Engine:
             kept = np.ones(len(a7), dtype=np.bool_) if mask is None else mask
             full = unit(self.exact.row(row))
             a7 = np.where(kept, a7, -np.inf).astype(np.float32)
-            a3 = np.where(kept, self.shortlists.listed(self._reduced(full), kept), -np.inf)
+            a3 = np.where(kept, self.shortlists.listed(self.reduced(full), kept), -np.inf)
             size = self.shortlists.size
             return a7, shortlist_cosines(self.exact, full, a7, a3.astype(np.float32), size)
         a3 = self.gallery.a3(unit(self.gallery.a3_row(row)))
@@ -522,7 +523,7 @@ class Engine:
         a3 = self._a3_cosines(cosines.a3_query, a7, mask, {})
         return replace(cosines, a7=a7, a3=a3)
 
-    def _reduced(self, a3_full: Floats) -> Floats:
+    def reduced(self, a3_full: Floats) -> Floats:
         return a3_full if self.projection is None else self.projection.apply(a3_full)
 
     def _a3_cosines(
@@ -533,7 +534,7 @@ class Engine:
         timings: dict[str, float],
     ) -> Floats:
         """MegaLoc's score per image: the shortlist's source, then `final_a3`."""
-        reduced = self._reduced(a3_full)
+        reduced = self.reduced(a3_full)
         tick = time.monotonic()
         if self.shortlists is None:
             stored = self.gallery.a3(reduced)
@@ -869,6 +870,8 @@ def load_engine(
     gallery: GalleryVectors | None,
     captions: CaptionReader | None = None,
     crop_store: CropStore | None = None,
+    *,
+    on_stage: Callable[[str], None] | None = None,
 ) -> Engine:
     """An engine over one index bundle; the caller brings the models and, for a bundle
     without a form, the vectors."""
@@ -882,6 +885,8 @@ def load_engine(
         catalog.entity_count,
         time.monotonic() - start,
     )
+    if on_stage is not None:
+        on_stage("catalog")
     form = read_form(directory)
     shortlists: ImageShortlist | None = None
     exact: ExactVectors | None
@@ -896,6 +901,8 @@ def load_engine(
         if has_crops(directory):
             crop_store = IndexedCrops(read_index(directory / CROPS_INDEX_FILE), form.crops_nprobe)
             packed = form.crops
+        if on_stage is not None:
+            on_stage("indexes")
     return Engine(
         catalog=catalog,
         routing=read_routing(directory / ROUTING_FILE),

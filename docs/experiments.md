@@ -1,6 +1,6 @@
 # MIROIR: experiments
 
-Status: the plan for weeks 1–2, with later rounds running into week 3. Status notes added 2026-10-19: R0 to R2 are done, R3 is done but for step D, R4 has not started (§5). [results.md](results.md) holds every run.
+Status: the plan for weeks 1–2, with later rounds running into week 3. Status notes added 2026-10-19: R0 to R2 are done, R3 is done but for step D, R4 has not started (§5). 2026-11-18: a form of D1 ships (§2 D). [results.md](results.md) holds every run.
 
 Finding the right heritage record from a photo is a research problem before it is a product problem. We don't pick models by reputation. We split search into steps (A–H), list every serious option for each step, and score them all with the same harness on the same test sets ([technical-spec.md §7](technical-spec.md#7-evaluation)).
 
@@ -10,8 +10,8 @@ Finding the right heritage record from a photo is a research problem before it i
 2. **Simplest wins a tie.** When two options' error bars overlap, keep the cheaper, faster, open one.
 3. **Same queries for every option.** Comparisons are paired: every option answers the same queries against the same index.
 4. **The sealed half stays sealed.** We tune on the tuning half only and open the sealed half once, in week 6.
-5. **Paid runs have a cap.** All paid model work in dollars together (OpenRouter, and Modal before 2026-11-03) may not pass $50 for now, and we keep $5 of it in reserve. Before a paid model embeds a gallery, a probe embeds 100 of its images and measures the cost. `miroir embed openrouter` and `miroir embed scw` refuse a run with no probe on file, and refuses one whose projected cost would take total spend past $45. Total spend is the larger of our log of OpenRouter calls and what OpenRouter says the key has spent, plus our log of Modal calls. Scaleway GPU machines have their own cap, in euros (developpement.md, "Scaleway"). Probes together may not spend more than $2. Raising the cap (`BUDGET_USD` in `src/miroir/config.py`; `MIROIR_BUDGET_USD` may only lower it) needs the project lead's yes.
-6. **Every result is committed.** Each run writes `eval/results/<round>/<step>-<option>.json`, and `docs/results.md` holds the summary table.
+5. **Paid runs have a cap.** All paid model work in dollars together (OpenRouter, and Modal before 2026-11-03) may not pass $50 for now, and we keep $5 of it in reserve. Before a paid model embeds a gallery, a probe embeds 100 of its images and measures the cost. Caps live in `src/miroir/config.py` (`BUDGET_USD`, `PROBE_BUDGET_USD`, and `SCW_BUDGET_EUR` for Scaleway machines, in euros); the commands enforce them. Raising one needs the project lead's yes.
+6. **Every result is committed** under `eval/results/`; the summary is in results.md.
 
 ## 2. Options by step
 
@@ -80,6 +80,8 @@ Scored on: T4, plus index size and search time. Run on Rose Valland first. Exten
 
 **Status (2026-10-19).** Not run; T4 is not built. The site lets the visitor draw a box around a detail and searches it as D5 would.
 
+**Status (2026-11-18).** A form of D1 runs and ships: one scale, a 3×3 grid of crops per image, 34.5M crops over all of POP. It was scored on PARTS (below), not T4, which is still not built: hit@10 70.0 on the serving machine ([search-levels.md](search-levels.md)).
+
 ### E. Re-ranking the top 50
 
 | ID | Option |
@@ -130,7 +132,7 @@ Scored on: T1–T5 and T7 for ranking, T8 for "not found" (wrong-but-confident r
 | H2 | Use the photo's GPS position to keep only records within 2 km. Tested on T2 photos that carry GPS. Needs coordinates for records (POP coordinates where present, else the commune centre) |
 | H3 | H1 or H2 as one more signal into G3 |
 | H4 | A vision model leads the search: it sees the photo, calls image search, text search and filters as tools, looks at the results and picks the top 10. Mistral Large 4 (open, on OpenRouter), four ways: one plan (S1), plan then review (S2), free loop (S3), ask the visitor up to 3 questions then search (S4). Since 2026-11-04 `miroir vlm h4` runs the deployed H5 agent instead, offline on stored vectors with a simulated visitor (option `H5-offline`); H4's scores came from its own looser agent, now deleted, and predate that. Technical spec §7.4 |
-| H5 | H4 on the website, with real visitors: the agentic search (the site's "Approfondi" search). The visitor gives a photo or words; the site's usual search starts at once and Mistral Large 4 gets its first results, asks questions that fit the subject, searches the live index with the tools (soft filters, a refused repeat, a cap of 8 searches a message) and shows its picks as result cards. After the first hosted test (a gold Roman dish not in the index: the model ignored close first results and drifted on long guessed queries), the code enforces a method: look at the first results before searching, say why at each step, follow a seen record with `more_like` instead of guessed words, stop after 3 searches without a sure match, and say plainly when the thing is not there. Since 2026-10-29 the model runs on Mistral's own API with a little reasoning, and a `read_record` tool lets it read the full records of the results it weighs before it shows them. Each conversation is logged without images. The same agent is scored offline on the T sets (`miroir vlm h4`, technical spec §7.4); not run yet. Technical spec §8.1 |
+| H5 | H4 on the website, with real visitors: the agentic search (the site's "Approfondi" search). After the first hosted test (a gold Roman dish not in the index: the model ignored close first results and drifted on long guessed queries), the code enforces a method. Since 2026-10-29 the model runs on Mistral's own API. The method and its caps: `src/miroir/web/chat_method.py`. Each conversation is logged without images. The same agent is scored offline on the T sets (`miroir vlm h4`, technical spec §7.4); not run yet. Technical spec §8.1 |
 
 ## 3. Test sets
 
@@ -138,10 +140,10 @@ Scored on: T1–T5 and T7 for ranking, T8 for "not found" (wrong-but-confident r
 
 Every number reported so far is on a tuning half, where the options were picked: in-sample, so optimistic until R4. Two sets measure less than their names say: T3's answers are other crops of the same room photo, so it measures finding the outline and matching a crop to its record, not finding a work in a visitor's photo; T2b is mostly one museum's Roman objects, many uploaded by the museum or a few regulars, with a few same-photo copies left.
 
-Two more sets test finding the whole from a part (the plan in `docs/search-levels.md`). Their targets come from the whole POP download (`full-pop/`), so most are not in today's index.
+Two more sets test finding the whole from a part (the plan in `docs/search-levels.md`). Their targets come from the whole POP download (`full-pop/`); both are scored on the served index (`pop-full-crops-cpu`), where VET finds its target for 3 of 3 photos ([search-levels.md](search-levels.md), "Scores").
 
-- **VET** (`miroir testsets vet <3 images>`): three photos of the Vétheuil Passion altarpiece (PM95000723) from outside POP: two sale catalogue pages, each one stolen carved group with text, and the altarpiece today in colour. Target: APMH047981, a Mémoire photo from before 1896; any record of the altarpiece is right. Tune half only. The photos are kept in `testsets/outside/`.
-- **PARTS** (`miroir testsets parts`): 360 Mémoire photos captioned as a detail ("statue : saint joseph, vue partielle", "portail sud, détail"), each answered by a photo of the same entity whose caption names the same thing without "détail"; for an object, also by a photo of the whole object whose caption begins the detail's ("retable" for "retable, tableau : saint maurice, détail"). A building's query must be a close view of one named part. Details nobody could match by eye (marks, writing, backs, cloth, damage) are left out. An object's kind comes from its Palissy record; the Vétheuil altarpiece stays out. 60 per kind (altarpiece, statue, painting, furniture, stained glass, building), one per entity, publishable only, split 30/30 per kind following the other sets' halves. Every detail photo of the entity leaves the gallery, so only a whole view can answer. Each query's `why` field names the caption rule and the target photo. Checked by eye on 30 tune pairs (5 per kind): 26 show a part of what the target shows. The misses show another part of the same entity: a lunette beside the painted arch in the target, a dismounted window panel, an altar front under a cloth, a figure from a painted wall not found in the wall view.
+- **VET** (`miroir testsets vet`): three photos of the Vétheuil Passion altarpiece (PM95000723) from outside POP: two sale catalogue pages, each one stolen carved group with text, and the altarpiece today in colour. Target: APMH047981, a Mémoire photo from before 1896; any record of the altarpiece is right. Tune half only.
+- **PARTS** (`miroir testsets parts`): 360 Mémoire photos captioned as a detail, each answered by a whole view of the same building or object; 60 per kind (altarpiece, statue, painting, furniture, stained glass, building). How pairs are picked: `src/miroir/eval/parts.py`. Checked by eye on 30 tune pairs (5 per kind): 26 show a part of what the target shows. The misses show another part of the same entity: a lunette beside the painted arch in the target, a dismounted window panel, an altar front under a cloth, a figure from a painted wall not found in the wall view.
 
 ## 4. Measures
 
@@ -165,9 +167,9 @@ As a guide to what counts as a real difference, an interval on 231 queries spans
 | R3 | Week 2–3 | C, D, G and H on the R2 winners | The full stack for the website and the full POP index |
 | R4 | Week 6 | The chosen stack and the two runners-up on the sealed halves, once | Final scores for the decision meeting |
 
-Status (2026-10-19): R0, R1 and R2 done. R3 done for C, G and H (H1 to H5); D not run. R4 not started: the sealed halves are still closed.
+Status (2026-10-19): R0, R1 and R2 done. R3 done for C, G and H (H1 to H5); D not run. R4 not started: the sealed halves are still closed. *2026-11-18:* D1 at one scale (3×3 crops) ran on PARTS and ships; T4 is still not built.
 
-**Running R4** (`miroir eval r4`, technical spec §7.2). Rebuild the sets and every bundle from the full export, retrain the type guess (it now leaves out every test entity, both halves), set the cut-offs, levels and sure margin on the tune halves, then: `freeze` the bundles (the chosen one first) and commit `eval/r4.json`; `embed` the sealed Commons photos with both models; `run`, once. `run` refuses a bundle changed since the freeze, and a second run. Nothing else reads a sealed half: `miroir eval run` scores tune halves only, and `tests/test_sealed_guard.py` keeps the in-memory draw, the sealed folder and the T7 writer's answers inside the set builders.
+**Running R4.** `miroir eval r4` (steps in `src/miroir/eval/r4.py`): run once; it refuses a bundle changed since the freeze. Nothing else reads a sealed half (`tests/test_sealed_guard.py`).
 
 **Screening first.** Every A option is scored on the screening gallery (`screening-20k`: every image a query needs, plus seeded random distractors up to 20,000; technical spec §7). Only the top 3 embed the full collection. A screening run costs about a seventh of a full one. Closed models search `screening-20k-publishable` only, and are compared with open ones on the queries both can answer.
 

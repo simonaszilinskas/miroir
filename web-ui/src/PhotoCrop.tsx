@@ -14,6 +14,8 @@ type Props = {
 const MIN_SHARE = 0.03;
 
 const toStyle = (b: Part) => ({ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` });
+/** Stacking order: a smaller outline sits above any bigger one around it, so all stay tappable. */
+const layer = (b: Part, all: Part[]) => 1 + all.filter((o) => o.w * o.h > b.w * b.h).length;
 const same = (a: Part | null, b: Part) => a !== null && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
 /** The visitor's photo, with numbered outlines to tap, or a frame to draw by dragging. */
@@ -71,7 +73,7 @@ export function PhotoCrop({ src, alt, crop, onCrop, outlines }: Props) {
               key={`${b.x}-${b.y}-${b.w}-${b.h}`}
               type="button"
               className={`mr-box${chosen === i ? " is-on" : ""}`}
-              style={{ ...toStyle(b), animationDelay: `${100 + Math.min(i, 12) * 60}ms` }}
+              style={{ ...toStyle(b), zIndex: layer(b, outlines), animationDelay: `${100 + Math.min(i, 12) * 60}ms` }}
               aria-pressed={chosen === i}
               aria-label={`Viser l’œuvre ${i + 1}`}
               onClick={() => onCrop(chosen === i ? null : b)}

@@ -118,9 +118,12 @@ def asking_run(
     return VectorSet(ids=tuple(kept), vectors=np.stack(rows), info=gallery_run.info)
 
 
-def query_chroma(settings: Settings, image_ids: Sequence[str]) -> dict[str, float]:
+def query_chroma(
+    settings: Settings, image_ids: Sequence[str], *, may_fail: bool = False
+) -> dict[str, float]:
     """`chroma_spread` of each query photo: POP images from the image cache (fetched when
-    missing), Commons photos from the Commons cache. Fails if one cannot be read."""
+    missing), Commons photos from the Commons cache. Fails if one cannot be read, unless
+    `may_fail`: it then logs them and gives no value for them."""
     out: dict[str, float] = {}
     pop_ids = [i for i in image_ids if not is_commons_image(i)]
     commons_ids = [i for i in image_ids if is_commons_image(i)]
@@ -136,7 +139,9 @@ def query_chroma(settings: Settings, image_ids: Sequence[str]) -> dict[str, floa
             if fetched.jpeg is not None:
                 out[fetched.image_id] = chroma_spread(fetched.jpeg)
     missing = [i for i in image_ids if i not in out]
-    if missing:
+    if missing and may_fail:
+        logger.warning("%d query photo(s) could not be read: left out", len(missing))
+    elif missing:
         msg = f"{len(missing)} query photo(s) could not be read, e.g. {missing[:3]}"
         raise RuntimeError(msg)
     return out

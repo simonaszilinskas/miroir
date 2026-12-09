@@ -14,6 +14,9 @@ Three steps, the last two on a Scaleway machine with much memory (`miroir scw po
 3. `miroir.web.bundle.build_index("pop-all")` builds the bundle as for July, MegaLoc stored as
    a shortlist (`IndexSpec.a3_shortlist_dims`), and it goes to the index bucket.
 
+`pop-full` is the same build over the tables of the ministry's dump (`Build`), with the
+vectors of the files the dump added, and the rights of closed records beside the bundle.
+
 `coverage.json`, written beside the runs, lists the files with vectors, for the coverage
 report (`miroir.index.coverage`).
 """
@@ -23,6 +26,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import shutil
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -37,7 +41,13 @@ from numpy.typing import NDArray
 
 from miroir.config import Settings
 from miroir.eval.vectors import VectorSet, read_vectors, write_vectors
-from miroir.jobs.bulk import PIECES, JobState, JobStatus, piece_key, piece_prefix, status_key
+from miroir.jobs.bulk import (
+    DUMP_VECTORS_ROOT,
+    VECTORS_ROOT,
+    JobState,
+    JobStatus,
+    status_key,
+)
 from miroir.jobs.objects import Bucket, bucket_name, listing
 from miroir.parallel import bounded_map
 from miroir.records.store import write_table
@@ -45,13 +55,12 @@ from miroir.records.store import write_table
 if TYPE_CHECKING:
     from types_boto3_s3 import S3Client
 
+    from miroir.jobs.scaleway import Offer
+
 logger = logging.getLogger(__name__)
 
-INDEX = "pop-all"
 A7_OPTION = "A7-embeddinggemma-2-512"
 A3_OPTION = "A3-megaloc-322"
-A7_RUN = f"{A7_OPTION}-{INDEX}"
-A3_RUN = f"{A3_OPTION}-{INDEX}"
 #: The July runs (with the Commons photos of step F2) whose vectors are kept.
 JULY_RUNS = {A7_OPTION: f"{A7_OPTION}-full+F2", A3_OPTION: f"{A3_OPTION}-full+F2"}
 QUERY_RUNS = (f"{A7_OPTION}-T2-T2b-T8c-tune-queries", f"{A3_OPTION}-T2-T2b-T8c-tune-queries")
@@ -63,6 +72,44 @@ INPUTS = "inputs"
 COVERAGE_FILE = "coverage.json"
 #: The image rows with their files, under the inputs.
 IMAGE_FILES = "scaleway/image-files.parquet"
+#: Closed records and why, under the inputs and in the bundle (`miroir.records.dump.Closed`).
+RIGHTS_FILE = "rights.parquet"
+
+
+@dataclass(frozen=True, slots=True)
+class Build:
+    """One bundle over all of POP: where its inputs and new vectors are."""
+
+    name: str
+    inputs: str
+    """Folder of the index bucket holding what the build reads."""
+    vector_roots: tuple[str, ...]
+    """Roots in the images bucket of the vectors the July runs lack."""
+
+    @property
+    def job(self) -> str:
+        return "pop-index" if self.name == "pop-all" else f"{self.name}-index"
+
+    @property
+    def whole_job(self) -> str:
+        """What the Mac waits for: `pop-full` goes on after its bundle is sent."""
+        return self.job if self.name == "pop-all" else f"{self.name}-all"
+
+    @property
+    def coverage_key(self) -> str:
+        return f"coverage/{self.name}.json"
+
+    def run(self, option_id: str) -> str:
+        return f"{option_id}-{self.name}"
+
+
+POP_ALL = Build("pop-all", INPUTS, (VECTORS_ROOT,))
+POP_FULL = Build(
+    "pop-full", "inputs-pop-full", (VECTORS_ROOT, DUMP_VECTORS_ROOT, f"{DUMP_VECTORS_ROOT}-2")
+)
+BUILDS = {b.name: b for b in (POP_ALL, POP_FULL)}
+FULL_DISK_GB = 500
+INDEX = POP_ALL.name
 
 
 # --- 1. on the Mac ----------------------------------------------------------------------------
@@ -92,19 +139,24 @@ def merged_tables(settings: Settings, out: Path) -> tuple[int, int]:
     return records.num_rows, images.num_rows
 
 
-def input_files(settings: Settings, merged: Path) -> dict[str, Path]:
-    """Each input's key under `inputs/`, relative to a data folder, and its file on the Mac."""
+def input_files(
+    settings: Settings, merged: Path, build: Build = POP_ALL, image_files: Path | None = None
+) -> dict[str, Path]:
+    """Each input's key under the inputs folder, relative to a data folder, and its file on
+    the Mac."""
     root = settings.data_root
     files: dict[str, Path] = {
         "records.parquet": merged / "records.parquet",
         "images.parquet": merged / "images.parquet",
-        IMAGE_FILES: settings.scaleway_dir / "image-files.parquet",
+        IMAGE_FILES: image_files or settings.scaleway_dir / "image-files.parquet",
         f"index/{GUESS_FILE}": settings.index_dir / GUESS_FILE,
     }
+    if (merged / RIGHTS_FILE).exists():
+        files[RIGHTS_FILE] = merged / RIGHTS_FILE
     for rule in KEPT_RULES:
         saved = settings.index_dir / f"{rule}-{JULY_INDEX}.json"
         if saved.exists():
-            files[f"index/{rule}-{INDEX}.json"] = saved
+            files[f"index/{rule}-{build.name}.json"] = saved
     folders = [settings.vectors_path(r) for r in (*JULY_RUNS.values(), *QUERY_RUNS)]
     singles = [
         settings.commons_parquet,
@@ -122,15 +174,17 @@ def input_files(settings: Settings, merged: Path) -> dict[str, Path]:
     return files
 
 
-def upload_inputs(settings: Settings, client: S3Client, files: Mapping[str, Path]) -> int:
+def upload_inputs(
+    settings: Settings, client: S3Client, files: Mapping[str, Path], folder: str = INPUTS
+) -> int:
     bucket = bucket_name(settings, Bucket.INDEX)
-    stored = {s.key: s.size for s in listing(client, bucket, f"{INPUTS}/")}
+    stored = {s.key: s.size for s in listing(client, bucket, f"{folder}/")}
 
     def put(item: tuple[str, Path]) -> int:
         key, path = item
-        if stored.get(f"{INPUTS}/{key}") == path.stat().st_size:
+        if stored.get(f"{folder}/{key}") == path.stat().st_size:
             return 0
-        client.upload_file(str(path), bucket, f"{INPUTS}/{key}")
+        client.upload_file(str(path), bucket, f"{folder}/{key}")
         return 1
 
     return sum(bounded_map(put, list(files.items()), workers=8))
@@ -203,12 +257,17 @@ class Gathered:
         return out
 
 
-def gather_pieces(
-    client: S3Client, bucket: str, option_id: str, path: Path, shape: tuple[int, int]
+def gather_pieces(  # noqa: PLR0917 (one call site)
+    client: S3Client,
+    bucket: str,
+    option_id: str,
+    path: Path,
+    shape: tuple[int, int],
+    roots: Sequence[str] = (VECTORS_ROOT,),
 ) -> dict[str, int]:
-    """Copy every piece of one model into one float16 matrix on disk, of `shape` (rows: at
-    least the files to embed). Returns each file's row."""
-    keys = [piece_key(option_id, piece_prefix(p)) for p in range(PIECES)]
+    """Copy every piece of one model, under each root, into one float16 matrix on disk, of
+    `shape` (rows: at least the files to embed). Returns each file's row."""
+    keys = [s.key for root in roots for s in listing(client, bucket, f"{root}/{option_id}/")]
 
     def fetch(key: str) -> tuple[list[str], NDArray[np.float16]]:
         body = client.get_object(Bucket=bucket, Key=key)["Body"].read()
@@ -218,18 +277,21 @@ def gather_pieces(
 
     matrix = np.lib.format.open_memmap(path, mode="w+", dtype=np.float16, shape=shape)
     row_of: dict[str, int] = {}
+    at = 0
     for ids, vectors in bounded_map(fetch, keys, workers=16):
         if ids:
-            at = len(row_of)
             matrix[at : at + len(ids)] = vectors
             row_of.update((i, at + k) for k, i in enumerate(ids))
+            at += len(ids)
     matrix.flush()
-    logger.info("%s: %d new vectors from %d pieces", option_id, len(row_of), PIECES)
+    logger.info("%s: %d new vectors from %d pieces", option_id, len(row_of), len(keys))
     return row_of
 
 
-def assemble(settings: Settings, client: S3Client, work: Path) -> dict[str, object]:
-    """Write `A7_RUN` and `A3_RUN` (step 2 of the module doc). Returns the coverage facts."""
+def assemble(
+    settings: Settings, client: S3Client, work: Path, build: Build = POP_ALL
+) -> dict[str, object]:
+    """Write the build's two runs (step 2 of the module doc). Returns the coverage facts."""
     images = pq.read_table(settings.images_parquet, columns=["image_id", "entity_id"]).to_pydict()  # pyright: ignore[reportUnknownMemberType]
     files = pq.read_table(  # pyright: ignore[reportUnknownMemberType]
         settings.data_root / IMAGE_FILES, columns=["image_id", "file_id"]
@@ -241,7 +303,7 @@ def assemble(settings: Settings, client: S3Client, work: Path) -> dict[str, obje
         july = read_vectors(settings.vectors_path(july_name))
         path = work / f"{option_id}.npy"
         shape = (len(set(file_of.values())), july.dim)
-        rows = gather_pieces(client, bucket, option_id, path, shape)
+        rows = gather_pieces(client, bucket, option_id, path, shape, build.vector_roots)
         pieces: NDArray[np.float16] = np.load(path, mmap_mode="r")
         sources[option_id] = Sources(july, july.index(), pieces, rows)
     july_files = frozenset(i for i in sources[A7_OPTION].july.ids if not i.startswith("commons-"))
@@ -249,11 +311,12 @@ def assemble(settings: Settings, client: S3Client, work: Path) -> dict[str, obje
     with_vectors = july_files | (new[0] & new[1])
     rows = index_rows(images["image_id"], images["entity_id"], file_of, with_vectors, july_files)
     commons = tuple(i for i in sources[A7_OPTION].july.ids if i.startswith("commons-"))
-    for option_id, run in ((A7_OPTION, A7_RUN), (A3_OPTION, A3_RUN)):
+    for option_id in (A7_OPTION, A3_OPTION):
+        run = build.run(option_id)
         source = sources[option_id]
         info = replace(
             source.july.info,
-            gallery=INDEX,
+            gallery=build.name,
             created=datetime.now(UTC).date(),
             notes=f"July vectors ({source.july.info.gallery}) and Scaleway L40S vectors of "
             "the files July lacked, from the stored images shrunk to 512 px as in July",
@@ -272,11 +335,10 @@ def assemble(settings: Settings, client: S3Client, work: Path) -> dict[str, obje
 
 # --- the whole build on the machine ------------------------------------------------------------
 
-JOB = "pop-index"
-COVERAGE_KEY = f"coverage/{INDEX}.json"
+COVERAGE_KEY = POP_ALL.coverage_key
 
 
-def build_on_machine(settings: Settings, work: Path) -> JobStatus:
+def build_on_machine(settings: Settings, work: Path, build: Build = POP_ALL) -> JobStatus:
     """Steps 2 and 3 of the module doc, inputs read from the bucket into `Settings.data_root`
     (whose parent holds `inputs/`), the bundle and coverage facts written back."""
     import time  # noqa: PLC0415
@@ -289,58 +351,79 @@ def build_on_machine(settings: Settings, work: Path) -> JobStatus:
     client = s3_client(settings)
     images = bucket_name(settings, Bucket.IMAGES)
     index = bucket_name(settings, Bucket.INDEX)
-    status = JobStatus(JOB, 0, 1, total=4)
+    status = JobStatus(build.job, 0, 1, total=4)
 
     def step(**changes: object) -> None:
         nonlocal status
         status = status.now(**changes)
-        client.put_object(Bucket=images, Key=status_key(JOB, 0), Body=status.to_json().encode())
+        client.put_object(
+            Bucket=images, Key=status_key(build.job, 0), Body=status.to_json().encode()
+        )
         logger.info("%s", status.line())
 
     try:
         step(note="reading the inputs")
-        download_tree(client, index, settings.data_root.parent, prefix=f"{INPUTS}/")
+        download_tree(client, index, settings.data_root.parent, prefix=f"{build.inputs}/")
         step(done=1, note="gathering the vectors")
         work.mkdir(parents=True, exist_ok=True)
-        facts = assemble(settings, client, work)
-        client.upload_file(str(work / COVERAGE_FILE), index, COVERAGE_KEY)
+        facts = assemble(settings, client, work, build)
+        client.upload_file(str(work / COVERAGE_FILE), index, build.coverage_key)
         step(done=2, note=f"building the bundle: {facts['rows']:,} rows")
-        folder = build_index(settings, INDEX)
+        folder = build_index(settings, build.name)
+        if (settings.data_root / RIGHTS_FILE).exists():
+            shutil.copyfile(settings.data_root / RIGHTS_FILE, folder / RIGHTS_FILE)
         start = time.monotonic()
         catalog = read_catalog(folder / CATALOG_FILE)
         Bm25([record_text(r) for r in catalog.records])
         words_s = time.monotonic() - start
         step(done=3, note=f"sending the bundle; catalog and word index load in {words_s:.0f} s")
-        upload_tree(client, index, folder.parent, prefix=INDEX)
+        upload_tree(client, index, folder.parent, prefix=build.name)
     except Exception as err:
         step(state=JobState.FAILED, note=f"failed: {type(err).__name__}: {err}"[:500])
         raise
     step(
         done=4,
         state=JobState.DONE,
-        note=f"bundle {INDEX} in {index}; word index over {len(catalog.records):,} records "
+        note=f"bundle {build.name} in {index}; word index over {len(catalog.records):,} records "
         f"built in {words_s:.0f} s",
     )
     return status
 
 
-def run_pop_index(settings: Settings, *, max_hours: float) -> list[JobStatus]:
-    """Build the `pop-all` bundle on a machine with much memory; it lands in the index
-    bucket. The vectors must be in the images bucket (`pop-download`, `pop-embed`)."""
-    from miroir.jobs.objects import s3_client  # noqa: PLC0415
+def build_offers(build: Build) -> tuple[Offer, ...]:
+    """`pop-full` holds about 225 GB at once on the machine: too near the usual 300 GB."""
     from miroir.jobs.scaleway import MEMORY_OFFERS  # noqa: PLC0415
+
+    if build is POP_ALL:
+        return MEMORY_OFFERS
+    return tuple(replace(o, root_gb=FULL_DISK_GB) for o in MEMORY_OFFERS)
+
+
+def run_pop_index(
+    settings: Settings, *, max_hours: float, build: Build = POP_ALL
+) -> list[JobStatus]:
+    """Build a bundle on a machine with much memory; it lands in the index bucket. The
+    vectors must be in the images bucket (`pop-download`, `pop-embed`). `pop-all` reads the
+    merged tables, `pop-full` the dump's."""
+    from miroir.jobs.objects import s3_client  # noqa: PLC0415
     from miroir.jobs.scw_bulk import index_launch, run_unattended  # noqa: PLC0415
 
-    merged = settings.scaleway_dir / "pop-all-tables"
-    records, images = merged_tables(settings, merged)
-    logger.info("tables: %d records, %d image rows", records, images)
-    sent = upload_inputs(settings, s3_client(settings), input_files(settings, merged))
+    if build is POP_ALL:
+        merged = settings.scaleway_dir / "pop-all-tables"
+        records, images = merged_tables(settings, merged)
+        logger.info("tables: %d records, %d image rows", records, images)
+        files = input_files(settings, merged)
+    else:
+        files = input_files(
+            settings, settings.dump_dir, build, settings.dump_dir / "image-files.parquet"
+        )
+    sent = upload_inputs(settings, s3_client(settings), files, build.inputs)
     logger.info("inputs: %d file(s) sent", sent)
     return run_unattended(
         settings,
-        index_launch(settings),
-        offers=MEMORY_OFFERS,
+        index_launch(settings, build),
+        offers=build_offers(build),
         max_hours=max_hours,
-        purpose="pop-index",
+        purpose=build.job,
         poll_s=120.0,
     )

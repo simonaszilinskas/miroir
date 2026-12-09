@@ -23,7 +23,7 @@ from __future__ import annotations
 import io
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -54,6 +54,8 @@ SLICE_PIECE_FILES = 500
 #: Names of the two jobs.
 SLICE_NAME = "slice-3x3"
 FULL_NAME = "pop-3x3"
+#: The files the ministry's dump added, cropped apart: the first run's pieces stay as written.
+DUMP_NAME = "dump-3x3"
 
 
 class Precision(StrEnum):
@@ -315,6 +317,11 @@ def crop_offers() -> list[Offer]:
     ]
 
 
+def only_offer(offers: Sequence[Offer], named: str) -> list[Offer]:
+    """The offer `named` "zone:type", or every offer when it is empty."""
+    return [o for o in offers if not named or f"{o.zone}:{o.commercial_type}" == named]
+
+
 def in_stock(api: InstanceApi, offers: Sequence[Offer]) -> list[Offer]:
     """The offers whose type Scaleway does not report short ("shortage") in their zone, in
     their own order: a "scarce" fast GPU is worth a try before an "available" slow one, and
@@ -371,6 +378,7 @@ def run_crop_job(
     max_hours: float,
     any_gpu: bool,
     reverse: bool = False,
+    offer: str = "",
 ) -> list[JobStatus]:
     """One machine for pieces `first`..`last` of crop job `name`, the best offer in stock (a
     RENDER-S only with `any_gpu`); deleted at the end. Raises `NoMachineError` when no GPU is
@@ -380,7 +388,7 @@ def run_crop_job(
 
     api = InstanceApi(settings)
     try:
-        offers = in_stock(api, crop_offers())
+        offers = in_stock(api, only_offer(crop_offers(), offer))
     finally:
         api.close()
     if not any_gpu:
@@ -405,6 +413,29 @@ def write_full_spec(settings: Settings, precision: Precision, dims: int) -> Crop
         key,
     )
     spec = full_spec(precision, key, dims)
+    put_spec(settings, s3, spec)
+    return spec
+
+
+def dump_spec(first_run: CropSpec, files: Sequence[str]) -> CropSpec:
+    """The first run's crops on `files`: same grid, precision and projection."""
+    return replace(
+        first_run,
+        name=DUMP_NAME,
+        files=tuple(files),
+        queries=(),
+        trial=0,
+        note=f"3x3 crops of the {len(files):,} files the ministry's dump added",
+    )
+
+
+def write_dump_spec(settings: Settings, files: Sequence[str]) -> CropSpec:
+    from miroir.jobs.objects import s3_client  # noqa: PLC0415
+
+    s3 = s3_client(settings)
+    bucket = bucket_name(settings, Bucket.IMAGES)
+    first_run = read_crop_spec(s3.get_object(Bucket=bucket, Key=spec_key(FULL_NAME))["Body"].read())
+    spec = dump_spec(first_run, files)
     put_spec(settings, s3, spec)
     return spec
 

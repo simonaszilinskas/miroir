@@ -541,6 +541,24 @@ async def example_image(example_id: str, _: SessionId, site: SiteDep) -> Respons
     )
 
 
+@api.get("/photo/{image_id}")
+async def photo(image_id: str, _: SessionId, site: SiteDep) -> Response:
+    """A photo on a host without https, for visitors logged in. Serves only such files of
+    the catalog, a few at a time: that host is a public service."""
+    row = site.catalog.image_row.get(image_id)
+    url = "" if row is None else site.catalog.images[row].url
+    if not url.startswith("http://"):
+        raise HTTPException(status_code=404, detail="Photo inconnue.")
+    try:
+        async with _PLAIN_HTTP_FETCHES:
+            body = await site.fetch(url)
+    except httpx.HTTPError as err:
+        raise HTTPException(status_code=404, detail="Photo indisponible.") from err
+    return Response(
+        body, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"}
+    )
+
+
 @api.post("/search")
 async def search(body: SearchBody, session_id: SessionId, site: SiteDep) -> SearchResponse:
     if not site.search_limit.allow(session_id):
@@ -850,6 +868,10 @@ def _log_search(request: SearchRequest, result: SearchResponse, seconds: float) 
         [c.entity_id for c in result.cards[:5]],
         1000 * seconds,
     )
+
+
+#: Photos fetched at once from a host without https.
+_PLAIN_HTTP_FETCHES = asyncio.Semaphore(4)
 
 
 async def _fetch(url: str) -> bytes:

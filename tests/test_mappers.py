@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from miroir.records.images import ImageSkip
 from miroir.records.mappers import (
     DESCRIPTION_MAX_CHARS,
@@ -156,6 +158,14 @@ def test_list_rights_values_are_read_whole() -> None:
     assert _publishable(M, {**memoire, "DIFF": []})
     assert not _publishable(J, {**joconde, "DIFFU": ["non"]})
     assert _publishable(J, {**joconde, "DIFFU": [""]})
+
+
+@pytest.mark.parametrize(
+    "diff",
+    ["tous droits réservés", "reproduction interdite", "Tous droits réservés", "une autre valeur"],
+)
+def test_memoire_rights_open_only_on_values_known_to_allow_it(diff: str) -> None:
+    assert not _publishable(M, {**raw_record(M, "AP2322T000470"), "DIFF": diff})
 
 
 def _publishable(collection: Collection, raw: RawRecord) -> bool:

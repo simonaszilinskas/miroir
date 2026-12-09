@@ -16,12 +16,25 @@ if TYPE_CHECKING:
 
 from miroir.cli.common import MaxHours
 from miroir.config import get_settings
+from miroir.jobs.bulk import (
+    DUMP_VECTORS_ROOT,
+    EMBEDDED_LIST_KEY,
+    IMAGE_LIST_KEY,
+    JULY_LIST_KEY,
+    VECTORS_ROOT,
+)
 
 app = typer.Typer(
     no_args_is_help=True,
     help="Scaleway: GPU machines and Object Storage. A machine never outlives its command.",
 )
 
+#: GPU offers `stock-run` tries, the cheapest per image first (docs/developpement.md).
+STOCK_OFFERS = (
+    ("fr-par-2", "L40S-1-48G"),
+    ("fr-par-2", "L4-1-24G"),
+    ("fr-par-1", "L4-1-24G"),
+)
 Shards = Annotated[str, typer.Option(help="Shards this machine runs, e.g. 0,1.")]
 ShardCount = Annotated[int, typer.Option("--of", help="Shards in all.")]
 AnyGpu = Annotated[
@@ -45,13 +58,31 @@ def _leftovers() -> tuple[InstanceApi, list[Leftover]]:
     return api, found
 
 
-def _crop_job(name: str, first: int, last: int, max_hours: float, **kw: bool) -> None:
+def _crop_job(
+    name: str,
+    first: int,
+    last: int,
+    max_hours: float,
+    *,
+    any_gpu: bool,
+    reverse: bool = False,
+    offer: str = "",
+) -> None:
     """`run_crop_job`, which says so and exits when no GPU is in stock."""
     from miroir.jobs.crop_embed import run_crop_job  # noqa: PLC0415
     from miroir.jobs.scaleway import NoMachineError  # noqa: PLC0415
 
     try:
-        done = run_crop_job(get_settings(), name, first, last, max_hours=max_hours, **kw)
+        done = run_crop_job(
+            get_settings(),
+            name,
+            first,
+            last,
+            max_hours=max_hours,
+            any_gpu=any_gpu,
+            reverse=reverse,
+            offer=offer,
+        )
     except NoMachineError as err:
         typer.echo(str(err), err=True)
         raise typer.Exit(1) from err
@@ -72,11 +103,14 @@ def scw_buckets() -> None:
 @app.command("ps")
 def scw_ps() -> None:
     """List miroir machines, and volumes and IPs attached to no machine, in every zone used."""
-    from miroir.jobs.scaleway import MachineLedger  # noqa: PLC0415
+    from miroir.jobs.scaleway import MachineLedger, settle_holds  # noqa: PLC0415
 
-    _leftovers()
-    spent = MachineLedger(get_settings().scaleway_dir / "spend.jsonl").total_eur()
-    typer.echo(f"spent on machines so far: €{spent:.2f}")
+    api, _ = _leftovers()
+    ledger = MachineLedger(get_settings().scaleway_dir / "spend.jsonl")
+    for name in settle_holds(api, ledger):
+        typer.echo(f"settled {name}: its run was killed and it is gone")
+    typer.echo(f"spent on machines so far: €{ledger.total_eur():.2f}")
+    typer.echo(f"held for machines not known to be gone: €{ledger.held_eur():.2f}")
 
 
 @app.command("cleanup")
@@ -172,15 +206,20 @@ def scw_watch(
 
 
 @app.command("download", hidden=True)
-def scw_download(
+def scw_download(  # noqa: PLR0917 (typer options)
     shard: Annotated[int, typer.Option()],
     of: ShardCount,
     workers: Annotated[int, typer.Option(help="Parallel downloads.")] = 16,
+    job: Annotated[str, typer.Option()] = "download",
+    list_key: Annotated[str, typer.Option()] = IMAGE_LIST_KEY,
+    rate: Annotated[float, typer.Option()] = 0.0,
 ) -> None:
     """Store one shard of the POP images in the images bucket. Runs on a Scaleway machine."""
     from miroir.jobs.pop_download import run_download  # noqa: PLC0415
 
-    run_download(get_settings(), shard=shard, of=of, workers=workers)
+    run_download(
+        get_settings(), shard=shard, of=of, workers=workers, job=job, list_key=list_key, rate=rate
+    )
 
 
 @app.command("pop-download")
@@ -193,9 +232,13 @@ def scw_pop_download(
     upload_list: Annotated[
         bool, typer.Option(help="Write the image list to the bucket first.")
     ] = False,
+    job: Annotated[str, typer.Option(help="Name of the run's status files.")] = "download",
+    list_key: Annotated[str, typer.Option(help="The image list in the bucket.")] = IMAGE_LIST_KEY,
+    rate: Annotated[float, typer.Option(help="Requests a second per shard; 0: no limit.")] = 0.0,
+    small: Annotated[bool, typer.Option(help="Two cores, for a slow gentle run.")] = False,
 ) -> None:
     """Download POP images to the images bucket on a machine without a GPU (resumable)."""
-    from miroir.jobs.scaleway import CPU_OFFERS  # noqa: PLC0415
+    from miroir.jobs.scaleway import CPU_OFFERS, SMALL_OFFERS  # noqa: PLC0415
     from miroir.jobs.scw_bulk import (  # noqa: PLC0415
         download_launch,
         july_ids,
@@ -207,12 +250,54 @@ def scw_pop_download(
     if upload_list:
         typer.echo(f"image list: {upload_image_list(settings, july_ids(settings)):,} files")
     picked = [int(k) for k in shards.split(",")]
-    launch = download_launch(settings, picked, of, workers)
-    done = run_unattended(
-        settings, launch, offers=CPU_OFFERS, max_hours=max_hours, purpose="download"
-    )
+    launch = download_launch(settings, picked, of, workers, job, list_key, rate)
+    offers = SMALL_OFFERS if small else CPU_OFFERS
+    done = run_unattended(settings, launch, offers=offers, max_hours=max_hours, purpose=job)
     for status in done:
         typer.echo(status.line())
+
+
+@app.command("dump-lists")
+def scw_dump_lists(
+    stored: Annotated[Path, typer.Option(help="File ids already in the bucket, one a line.")],
+    *,
+    upload: Annotated[bool, typer.Option(help="Send the lists to the images bucket.")] = False,
+    held: Annotated[
+        Path | None, typer.Option(help="Rows whose file stays; default: the pop-all run's.")
+    ] = None,
+) -> None:
+    """What the dump tables still need, one list per kind of host."""
+    from miroir.jobs.dump_lists import build_lists, upload_lists  # noqa: PLC0415
+
+    settings = get_settings()
+    have = frozenset(stored.read_text(encoding="utf-8").split())
+    report = build_lists(settings, held or settings.scaleway_dir / "image-files.parquet", have)
+    typer.echo(json.dumps(report, indent=2, ensure_ascii=False))
+    if upload:
+        for key in upload_lists(settings):
+            typer.echo(f"sent {key}")
+
+
+@app.command("dump-second-pass")
+def scw_dump_second_pass(
+    before: Annotated[Path, typer.Option(help="Files with vectors before the dump's run.")],
+) -> None:
+    """After the first embedding run: list the stored files it missed. Starts no machine."""
+    from miroir.jobs.dump_lists import write_second_pass  # noqa: PLC0415
+
+    typer.echo(f"{write_second_pass(get_settings(), before):,} files left to embed")
+
+
+@app.command("dump-finish")
+def scw_dump_finish(
+    jobs: Annotated[str, typer.Option(help="job:shards of each run, e.g. dump-pop:8,dump-www2:1.")],
+) -> None:
+    """Take files that are no photo out of the dump tables, and list them for the ministry."""
+    from miroir.jobs.dump_lists import read_failures, remove_failed  # noqa: PLC0415
+
+    settings = get_settings()
+    pairs = [(job, int(n)) for job, n in (item.split(":") for item in jobs.split(","))]
+    typer.echo(json.dumps(remove_failed(settings, read_failures(settings, pairs)), indent=2))
 
 
 @app.command("embed", hidden=True)
@@ -225,6 +310,8 @@ def scw_embed(
     a3_batch: Annotated[int, typer.Option()] = 64,
     check: Annotated[int, typer.Option()] = 0,
     a7_trials: Annotated[str, typer.Option()] = "",
+    root: Annotated[str, typer.Option()] = VECTORS_ROOT,
+    skip_key: Annotated[str, typer.Option()] = JULY_LIST_KEY,
 ) -> None:
     """Embed pieces of the stored POP images with A7 and A3. Runs in the job image on a GPU."""
     from miroir.jobs.bulk import parse_trials  # noqa: PLC0415
@@ -239,6 +326,8 @@ def scw_embed(
         a3_batch=a3_batch,
         check=check,
         a7_trials=parse_trials(a7_trials),
+        root=root,
+        skip_key=skip_key,
     )
 
 
@@ -259,10 +348,20 @@ def scw_pop_embed(
         bool, typer.Option(help="Write the list of files July embedded to the bucket first.")
     ] = False,
     l40s: Annotated[bool, typer.Option("--l40s", help="An L40S instead of an L4.")] = False,
+    dump: Annotated[bool, typer.Option(help="The files the ministry's dump added.")] = False,
+    dump_root: Annotated[str, typer.Option(help="Vectors root of a --dump run.")] = (
+        DUMP_VECTORS_ROOT
+    ),
+    dump_skip: Annotated[str, typer.Option(help="List of files a --dump run skips.")] = (
+        EMBEDDED_LIST_KEY
+    ),
+    offer: Annotated[
+        str, typer.Option(help='One offer only, "zone:type", e.g. fr-par-2:L4-1-24G.')
+    ] = "",
 ) -> None:
     """Embed stored POP images with A7 and A3 on a GPU machine, unattended (resumable)."""
     from miroir.commons.model import is_commons_image  # noqa: PLC0415
-    from miroir.jobs.scaleway import OFFERS  # noqa: PLC0415
+    from miroir.jobs.scaleway import ANY_GPU_OFFERS, OFFERS  # noqa: PLC0415
     from miroir.jobs.scw_bulk import (  # noqa: PLC0415
         compare_check,
         embed_launch,
@@ -284,9 +383,14 @@ def scw_pop_embed(
         a3_batch=a3_batch,
         check=check,
         a7_trials=a7_trials,
+        root=dump_root if dump else VECTORS_ROOT,
+        skip_key=dump_skip if dump else JULY_LIST_KEY,
     )
     offers = [o for o in OFFERS if o.zone == "fr-par-2" and ("L40S" in o.commercial_type) == l40s]
-    done = run_unattended(settings, launch, offers=offers, max_hours=max_hours, purpose="embed")
+    if offer:
+        offers = [o for o in ANY_GPU_OFFERS if f"{o.zone}:{o.commercial_type}" == offer]
+    purpose = "dump-embed" if dump else "embed"
+    done = run_unattended(settings, launch, offers=offers, max_hours=max_hours, purpose=purpose)
     for status in done:
         typer.echo(status.line())
     if check:
@@ -294,6 +398,62 @@ def scw_pop_embed(
             typer.echo(
                 f"{option_id}: {count} July files again, cosine min {low:.4f}, median {median:.4f}"
             )
+
+
+@app.command("stock-run")
+def scw_stock_run(
+    logs: Annotated[Path, typer.Option(help="Folder for each machine's log.")],
+    command: Annotated[
+        str, typer.Option(help="`miroir` arguments for one range, with {first}, {last}, {offer}.")
+    ],
+    *,
+    parts: Annotated[int, typer.Option(help="Ranges the pieces are cut into.")] = 8,
+    pieces: Annotated[int, typer.Option(help="Pieces in all.")] = 4096,
+    from_part: Annotated[int, typer.Option(help="Leave out the ranges before this one.")] = 0,
+    max_machines: Annotated[int, typer.Option(help="Machines at once.")] = 4,
+    stop_eur: Annotated[float, typer.Option(help="No new machine at this ledger total.")] = 165.0,
+    poll_s: Annotated[float, typer.Option()] = 60.0,
+) -> None:
+    """Start GPU jobs as stock appears, each range on its own machine, until all are done."""
+    import shlex  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+    import time  # noqa: PLC0415
+
+    from miroir.jobs.bulk import piece_ranges  # noqa: PLC0415
+    from miroir.jobs.scaleway import InstanceApi, MachineLedger  # noqa: PLC0415
+    from miroir.jobs.stock_queue import GpuOffer, PieceRange, Run, StockQueue  # noqa: PLC0415
+
+    settings = get_settings()
+    api = InstanceApi(settings)
+    ledger = MachineLedger(settings.scaleway_dir / "spend.jsonl")
+    logs.mkdir(parents=True, exist_ok=True)
+
+    def start(piece_range: PieceRange, offer: GpuOffer) -> Run:
+        first, last = piece_range
+        args = command.format(first=first, last=last, offer=f"{offer[0]}:{offer[1]}")
+        out = (logs / f"range-{first}-{last}.log").open("a")
+        return subprocess.Popen(  # noqa: S603
+            ["caffeinate", "-ims", "uv", "run", "miroir", *shlex.split(args)],  # noqa: S607
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+
+    queue = StockQueue(
+        ranges=piece_ranges(0, pieces - 1, parts)[from_part:],
+        offers=STOCK_OFFERS,
+        max_machines=max_machines,
+        stop_eur=stop_eur,
+        stock=api.availability,
+        spent=ledger.total_eur,
+        start=start,
+    )
+    while True:
+        queue.step()
+        if queue.finished:
+            break
+        time.sleep(poll_s)
+    typer.echo("stopped at the money limit" if queue.stopped_for_money else "every range is done")
 
 
 @app.command("crop-slice-run", hidden=True)
@@ -407,13 +567,29 @@ def scw_crop_embed(
     *,
     any_gpu: AnyGpu = False,
     reverse: Annotated[bool, typer.Option("--reverse", help="Last piece first.")] = False,
+    dump: Annotated[bool, typer.Option(help="The files the ministry's dump added.")] = False,
+    offer: Annotated[str, typer.Option(help='One offer only, "zone:type".')] = "",
 ) -> None:
     """3x3 crop vectors of every stored POP file, pieces `first` to `last`, on one GPU machine
     (resumable: pieces already written are skipped; `--reverse` starts from the last, to share
     a range with a machine already on it). The spec comes from `crop-embed-spec`."""
-    from miroir.jobs.crop_embed import FULL_NAME  # noqa: PLC0415
+    from miroir.jobs.crop_embed import DUMP_NAME, FULL_NAME  # noqa: PLC0415
 
-    _crop_job(FULL_NAME, first, last, max_hours, any_gpu=any_gpu, reverse=reverse)
+    name = DUMP_NAME if dump else FULL_NAME
+    _crop_job(name, first, last, max_hours, any_gpu=any_gpu, reverse=reverse, offer=offer)
+
+
+@app.command("crop-dump-spec")
+def scw_crop_dump_spec(
+    files: Annotated[Path, typer.Option(help="Files to crop, one id a line.")],
+) -> None:
+    """The crop run of the dump's files: the first run's spec on these files alone, so the
+    two sets of crops share one projection. Prints how many pieces it has."""
+    from miroir.jobs.crop_embed import write_dump_spec  # noqa: PLC0415
+
+    ids = files.read_text(encoding="utf-8").split()
+    spec = write_dump_spec(get_settings(), ids)
+    typer.echo(f"{spec.name}: {len(spec.files):,} files in {len(spec.pieces())} pieces")
 
 
 @app.command("crop-embed-spec")
@@ -450,11 +626,17 @@ def scw_crop_bundle(
 
 
 @app.command("crop-measure-run", hidden=True)
-def scw_crop_measure_run(index: Annotated[str, typer.Option(help="Bundle to measure.")]) -> None:
+def scw_crop_measure_run(
+    index: Annotated[str, typer.Option(help="Bundle to measure.")],
+    limit: Annotated[int, typer.Option(help="Queries to ask; 0: all.")] = 0,
+) -> None:
     """Search the measure's queries crops off and on. Runs on a GPU machine, never the Mac."""
+    import faulthandler  # noqa: PLC0415
+
     from miroir.remote.crop_measure import run_crop_measure  # noqa: PLC0415 (machine only)
 
-    run_crop_measure(get_settings(), index)
+    faulthandler.enable(all_threads=True)  # a crash in native code leaves its stack in the log
+    run_crop_measure(get_settings(), index, limit=limit)
 
 
 @app.command("crop-measure")
@@ -463,12 +645,15 @@ def scw_crop_measure(
     max_hours: MaxHours = 2.0,
     *,
     cpu: Annotated[bool, typer.Option("--cpu", help="On the machine that serves a form.")] = False,
+    limit: Annotated[
+        int, typer.Option(help="A short check: this many queries, and an archive print.")
+    ] = 0,
 ) -> None:
     """T1, T2, T2b, T3, T5, PARTS and VET (tune halves) searched with the site's code, crops
     off and on; hit rates and times go to eval/results/R3."""
     from miroir.jobs.crop_measure import run_measure  # noqa: PLC0415
 
-    path = run_measure(get_settings(), index, max_hours=max_hours, cpu=cpu)
+    path = run_measure(get_settings(), index, max_hours=max_hours, cpu=cpu, limit=limit)
     typer.echo(json.dumps(json.loads(path.read_text())["sets"], indent=1))
     typer.echo(f"written to {path}")
 
@@ -476,20 +661,30 @@ def scw_crop_measure(
 @app.command("build-pop-index", hidden=True)
 def scw_build_pop_index(
     work: Annotated[Path, typer.Option(help="Scratch folder for the gathered vectors.")],
+    index: Annotated[str, typer.Option(help="pop-all or pop-full.")] = "pop-all",
 ) -> None:
     """Gather the vectors and build the `pop-all` bundle. Runs on a Scaleway machine."""
-    from miroir.index.pop_all import build_on_machine  # noqa: PLC0415
+    from miroir.index.pop_all import BUILDS, POP_FULL, build_on_machine  # noqa: PLC0415
 
-    build_on_machine(get_settings(), work)
+    settings = get_settings()
+    if BUILDS[index] is POP_FULL:
+        from miroir.index.full_build import build_full  # noqa: PLC0415
+
+        build_full(settings, work)
+    else:
+        build_on_machine(settings, work, BUILDS[index])
 
 
 @app.command("pop-index")
-def scw_pop_index(max_hours: MaxHours = 6.0) -> None:
+def scw_pop_index(
+    max_hours: MaxHours = 6.0,
+    index: Annotated[str, typer.Option(help="pop-all or pop-full.")] = "pop-all",
+) -> None:
     """Build the `pop-all` index bundle on a machine with much memory; it lands in the index
     bucket. The vectors must be in the images bucket (`pop-download`, `pop-embed`)."""
-    from miroir.index.pop_all import run_pop_index  # noqa: PLC0415
+    from miroir.index.pop_all import BUILDS, run_pop_index  # noqa: PLC0415
 
-    for status in run_pop_index(get_settings(), max_hours=max_hours):
+    for status in run_pop_index(get_settings(), max_hours=max_hours, build=BUILDS[index]):
         typer.echo(status.line())
 
 

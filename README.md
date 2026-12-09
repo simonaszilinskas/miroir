@@ -1,6 +1,6 @@
 # MIROIR
 
-**Une recherche par l'image dans [POP](https://pop.culture.gouv.fr/), la plateforme ouverte du patrimoine.** On prend une photo d'un monument ou d'une œuvre, et le site retrouve sa notice dans POP en moins d'une seconde, avec des modèles ouverts.
+**Une recherche par l'image dans [POP](https://pop.culture.gouv.fr/), la plateforme ouverte du patrimoine.** On prend une photo d'un monument ou d'une œuvre, et le site retrouve sa notice dans POP en quelques secondes, avec des modèles ouverts.
 
 Sur 680 photos de test, cherchées parmi 147 000 images, la bonne notice arrive dans les 10 premières réponses :
 
@@ -11,7 +11,7 @@ Sur 680 photos de test, cherchées parmi 147 000 images, la bonne notice arrive 
 
 Ces chiffres sont ceux de la moitié « réglage » des photos de test : les réglages ont été choisis dessus, ils sont donc optimistes. L'autre moitié, scellée, sera mesurée une seule fois, après l'indexation de tout POP.
 
-Pour l'instant, un grand point faible : sans la position du téléphone, un bâtiment n'est dans les 10 premières réponses qu'une fois sur trois (37 % ; 43 % dans les 50 premières). Ces mesures portent sur 5 % de POP (101 000 notices sur 2,1 millions). Depuis le 3 novembre, le site cherche dans tout POP ; la prochaine étape est d'y refaire l'index et les mesures, puis de le tester avec de vrais visiteurs.
+Pour l'instant, un grand point faible : sans la position du téléphone, un bâtiment n'est dans les 10 premières réponses qu'une fois sur trois (37 % ; 43 % dans les 50 premières). Ces mesures portent sur 5 % de POP (101 000 notices sur 2,1 millions). Depuis le 3 novembre, tout POP est indexé et le site y cherche ; la prochaine étape est de le tester avec de vrais visiteurs.
 
 ![La recherche de MIROIR sur ordinateur et sur téléphone](docs/images/miroir-1-accueil.jpg)
 
@@ -42,7 +42,7 @@ Pour l'instant, un grand point faible : sans la position du téléphone, un bât
 
 ## Ce que fait le prototype
 
-Un premier prototype tourne sur une machine Scaleway allumée pour les démonstrations : **<https://51-159-130-27.sslip.io>**. Mot de passe : demandez-le au porteur du projet. La machine s'allume avec `uv run miroir demo up` (environ 5 minutes) et s'éteint seule après une heure sans visiteur ; le détail est dans [docs/prototype.md](docs/prototype.md), section Hosting. Elle cherche dans tout POP : 2,1 millions de notices avec image. Une recherche prend moins d'une seconde.
+Un premier prototype tourne sur une machine Scaleway allumée pour les démonstrations : **<https://51-159-130-27.sslip.io>**. Mot de passe : demandez-le au porteur du projet. La machine s'allume avec `uv run miroir demo up --type POP2-HM-8C-64G` (durée pas encore mesurée sur ce type de machine) et s'éteint seule après une heure sans visiteur ; le détail est dans [docs/prototype.md](docs/prototype.md), section Hosting. Elle cherche dans tout POP : 2,1 millions de notices avec image. Une recherche par photo prend environ 7 secondes.
 
 La page d'accueil est la recherche : une photo, quelques mots ou les deux, des filtres, et un choix entre deux façons de chercher. Des photos d'œuvres de POP flottent autour du titre.
 
@@ -56,7 +56,7 @@ Dans la recherche rapide :
 3. **Vieux tirage sur carton.** Le site repère le carton, lit la légende manuscrite (par exemple « Beaune (Côte-d'Or), église Notre-Dame ») et s'en sert pour chercher. Le visiteur peut corriger ou retirer la légende.
 4. **Recherche par mots**, en français ou dans une autre langue : « Pont du Gard », « nature morte au lièvre ».
 
-Les résultats sont classés par ressemblance, du plus proche au plus lointain. Chacun porte un niveau : « Très proche », « Proche » ou « Ressemblance ». Sur les photos de test, un résultat « Très proche » est la bonne notice environ 8 fois sur 10 : c'est l'objectif à partir duquel les seuils ont été fixés, sur ces mêmes photos ; il reste à le vérifier sur la moitié scellée. Des filtres (collection, région, département, domaine, période) restreignent la recherche.
+Les résultats sont classés par ressemblance, du plus proche au plus lointain. Depuis le 4 novembre, la page n'affiche plus de niveau ; le connecteur pour ChatGPT ou Claude donne encore « Très proche », « Proche » ou « Ressemblance ». Sur les photos de test, un résultat « Très proche » est la bonne notice environ 8 fois sur 10 : c'est l'objectif à partir duquel les seuils ont été fixés, sur ces mêmes photos ; il reste à le vérifier sur la moitié scellée. Des filtres (collection, région, département, domaine, période) restreignent la recherche.
 
 Captures du site en ligne, sur ordinateur et sur téléphone :
 
@@ -124,12 +124,12 @@ sequenceDiagram
     S-->>V: 2. Entoure les œuvres repérées sur la photo
     V->>S: 3. Touche l'œuvre qui l'intéresse
     Note over S: 4. Prépare la recherche : bâtiment ou objet,<br/>noir et blanc ou couleur, légende lue
-    Note over S: 5. Compare à 147 000 images
+    Note over S: 5. Compare à 4,8 millions d'images
     Note over S: 6. Classe les notices, du plus ressemblant au moins ressemblant.<br/>Les monuments proches et la légende lue font monter les bonnes notices.
-    S-->>V: 7. Notices classées, chacune avec son niveau et son lien vers POP
+    S-->>V: 7. Notices classées, chacune avec son lien vers POP
 ```
 
-En haut, ce que fait le visiteur ; sur la ligne du serveur, ce qui se passe en coulisses. Les étapes 2 et 3 ne servent que pour une photo qui montre plusieurs œuvres, comme une salle de musée. Pour une recherche par mots, le serveur passe directement à l'étape 5. La recherche rapide tourne sur des modèles ouverts, sur des serveurs que je loue. La recherche approfondie y ajoute Mistral Large 4, un modèle ouvert servi par Mistral ou OpenRouter.
+En haut, ce que fait le visiteur ; sur la ligne du serveur, ce qui se passe en coulisses. Les étapes 2 et 3 ne servent que pour une photo qui montre plusieurs œuvres, comme une salle de musée. Pour une recherche par mots, le serveur passe directement à l'étape 5. La recherche rapide tourne sur des modèles ouverts, sur des serveurs que je loue ; seule exception, pour un vieux tirage, le carton part chez Mistral ou OpenRouter, la photo masquée, pour qu'un modèle en lise la légende. La recherche approfondie y ajoute Mistral Large 4, un modèle ouvert servi par Mistral ou OpenRouter.
 
 ## Ce que j'ai essayé
 
@@ -155,7 +155,7 @@ J'ai testé une quinzaine de pistes, chacune mesurée sur les mêmes photos ; la
 
 ## Passer à tout POP
 
-Indexer tout POP coûte environ 140 € de calcul, en 14 heures. On peut aussi avancer par étapes, en commençant par les bâtiments pour environ 50 €.
+Tout POP est indexé depuis le 3 novembre 2026 : le calcul des vecteurs a pris 6 h 10 sur quatre machines, pour environ 35 €. Le devis fait avant, ci-dessous, prévoyait environ 140 € en 14 heures, ou des étapes, en commençant par les bâtiments pour environ 50 €.
 
 | Option | Images | Coût, marge de 25 % comprise | Durée |
 | --- | --- | --- | --- |
@@ -180,25 +180,24 @@ Le serveur de POP tient le rythme : un test a téléchargé sans erreur de serve
 
 Tout POP compte 15 fois plus d'images : il faut s'attendre à une nouvelle baisse, surtout pour les objets. Ce qui restreint les candidats la compense : la position du téléphone, la légende lue et les filtres (collection, région, période). C'est aussi ce que la mesure finale devra vérifier.
 
-**Vitesse à grande échelle.** Mesuré sur 3 millions d'images, plus que tout POP : la recherche prend environ une demi-seconde sur le serveur, comme aujourd'hui. Le démarrage à froid s'allongerait, car il y a plus de données à charger ; il faudrait garder le serveur allumé pendant les tests.
+**Vitesse à grande échelle.** Mesuré sur 3 millions d'images, plus que tout POP : la recherche prenait environ une demi-seconde sur une carte graphique. Le site tourne aujourd'hui sans carte graphique, et une recherche par photo y prend environ 7 secondes. Le démarrage à froid s'allongerait, car il y a plus de données à charger ; il faudrait garder le serveur allumé pendant les tests.
 
-**Hébergement.** Depuis le 3 novembre 2026, le site cherche dans tout POP sur une seule machine Scaleway à carte graphique L4, à Paris, en rangeant les données autrement : un premier tri rapide garde 2 000 candidats, puis seuls ceux-là sont comparés en détail. La machine coûte 0,79 € par heure allumée et 13 € par mois éteinte (son disque et son adresse). Elle s'éteint seule après une heure sans visiteur.
+**Hébergement.** Depuis le 3 novembre 2026, le site cherche dans tout POP sur une seule machine Scaleway, à Paris, en rangeant les données autrement : un premier tri rapide garde 2 000 candidats, puis seuls ceux-là sont comparés en détail. Le site a commencé sur une carte graphique L4 ; il tourne aujourd'hui sans carte graphique, sur une POP2-HM-8C-64G, qui coûte 0,42 € par heure allumée et 55,84 € par mois éteinte (ses disques et son adresse). Elle s'éteint seule après une heure sans visiteur.
 
 **Ce que le projet a coûté.** Environ 27 € de calcul pour tous les essais au 19 octobre 2026 (29,70 $ : 22,40 $ chez Modal, 7,30 $ chez OpenRouter), plus les heures de serveur du site en ligne, qui ne sont pas comptées dans ce total. Depuis, le projet Scaleway du ministère a payé environ 41 € pour indexer tout POP et mettre le site en ligne (au 3 novembre 2026).
 
-**Des prix indicatifs.** L'installation actuelle sert aux tests : ses prix ne valent pas devis pour un service en production. Le serveur loue une carte graphique à la minute et s'éteint après une heure sans visiteur. L'allumer coûte peu (quelques minutes de serveur, quelques centimes) ; son vrai défaut est l'attente : il faut l'allumer avant une démonstration. Le garder allumé en permanence coûterait environ 590 € par mois (0,79 € × 730 heures, plus le disque et l'adresse). Avec beaucoup d'usage, ce coût s'amortit vite : une recherche occupe la carte graphique environ 0,2 seconde, donc un serveur peut traiter des milliers de recherches par heure, pour moins d'un centime chacune. L'hébergement d'un vrai service (disponibilité, hébergeur, plusieurs serveurs) reste à chiffrer.
+**Des prix indicatifs.** L'installation actuelle sert aux tests : ses prix ne valent pas devis pour un service en production. Le serveur se loue à l'heure et s'éteint après une heure sans visiteur. L'allumer coûte peu (quelques minutes de serveur, quelques centimes) ; son vrai défaut est l'attente : il faut l'allumer avant une démonstration. Le garder allumé en permanence coûterait environ 363 € par mois (0,42 € × 730 heures, soit 307 €, plus 55,84 € de disques et d'adresse). Il traite une recherche à la fois, environ 7 secondes pour une photo : un service très utilisé demanderait plus de machines. L'hébergement d'un vrai service (disponibilité, hébergeur, plusieurs serveurs) reste à chiffrer.
 
 ## Limites et risques
 
 - **Aucun vrai visiteur ne l'a encore utilisé.** Les chiffres viennent de photos de test ; il faut des essais avec de vrais utilisateurs.
 - **Sans la position du téléphone, un bâtiment n'est trouvé qu'une fois sur trois.** Ajouter des photos Commons à tous les bâtiments (2 726 sur 3 924 en ont aujourd'hui) est la prochaine piste.
-- **Droits des images.** La recherche rapide n'envoie aucune image à un service d'IA tiers : tout tourne sur des modèles ouverts que j'héberge. La recherche approfondie envoie à Mistral ou OpenRouter la photo du visiteur et des vignettes des seules images de POP publiables. Les photos Commons servent seulement à la recherche ; le site n'affiche que des images de POP.
+- **Droits des images.** La recherche rapide tourne sur des modèles ouverts que j'héberge ; elle n'envoie à un service d'IA tiers que le carton d'un vieux tirage, la photo masquée, pour que Mistral Large 4 en lise la légende. La recherche approfondie envoie à Mistral ou OpenRouter la photo du visiteur et des vignettes des seules images de POP publiables. Les photos Commons servent seulement à la recherche ; le site n'affiche que des images de POP.
 
 ## Prochaines étapes
 
-1. **Indexer tout POP.** Environ 14 heures de calcul, pour environ 140 € ; ou d'abord les bâtiments, en 5 heures, pour environ 48 €.
-2. **Ajouter des photos Commons à tous les bâtiments**, pour mieux reconnaître une façade photographiée sans la position du téléphone. Surtout du téléchargement : quelques euros de calcul.
-3. **Faire des tests avec de vrais utilisateurs**, sur place et en ligne, pour savoir quoi améliorer dans la recherche et dans l'interface.
+1. **Ajouter des photos Commons à tous les bâtiments**, pour mieux reconnaître une façade photographiée sans la position du téléphone. Surtout du téléchargement : quelques euros de calcul.
+2. **Faire des tests avec de vrais utilisateurs**, sur place et en ligne, pour savoir quoi améliorer dans la recherche et dans l'interface.
 
 ## Annexe : ce que d'autres ont fait
 
@@ -233,7 +232,7 @@ uv run miroir demo install                   # envoie les jetons au site
 - **ChatGPT** : Réglages → Apps → Paramètres avancés → Mode développeur. « Créer une app », adresse `https://51-159-130-27.sslip.io/mcp/<jeton>`, sans authentification.
 - **Claude** : Personnaliser → Connecteurs → « Ajouter un connecteur personnalisé », même adresse, « No sign in ».
 
-La machine doit être allumée (`uv run miroir demo up`). Le détail (limites, images, vie privée) est dans [docs/prototype.md](docs/prototype.md#utiliser-miroir-depuis-chatgpt-ou-claude).
+La machine doit être allumée (`uv run miroir demo up --type POP2-HM-8C-64G`). Le détail (limites, images, vie privée) est dans [docs/prototype.md](docs/prototype.md#utiliser-miroir-depuis-chatgpt-ou-claude).
 
 ## Documentation technique
 

@@ -110,6 +110,9 @@ class IndexSpec:
     """Store MegaLoc for all of POP (`miroir.web.store`): reduced by PCA to this many dims on
     the GPU, to shortlist images, and whole in int8 in host memory, to score the shortlist.
     None keeps every 8,448-d vector in float16 on the GPU."""
+    query_photos_may_fail: bool = False
+    """A tune query whose photo cannot be read is left out rather than stopping the build: a
+    bundle over the dump's tables loses a few, whose files POP no longer serves."""
     entity_records: bool = False
     """Keep every record of an entity the index shows, also those with no image row of their
     own (all of POP: an image two records share is one row, under one of them)."""
@@ -172,6 +175,18 @@ INDEXES: dict[str, IndexSpec] = {
         name="pop-all",
         a7_run="A7-embeddinggemma-2-512-pop-all",
         a3_run="A3-megaloc-322-pop-all",
+        a7_query_run="A7-embeddinggemma-2-512-T2-T2b-T8c-tune-queries",
+        a3_query_run="A3-megaloc-322-T2-T2b-T8c-tune-queries",
+        saved_guess="guess-A7-embeddinggemma-2-512-full.npz",
+        a3_shortlist_dims=1024,
+        entity_records=True,
+    ),
+    # `pop-all` with what the ministry's dump adds (`miroir.index.pop_all.POP_FULL`).
+    "pop-full": IndexSpec(
+        name="pop-full",
+        query_photos_may_fail=True,
+        a7_run="A7-embeddinggemma-2-512-pop-full",
+        a3_run="A3-megaloc-322-pop-full",
         a7_query_run="A7-embeddinggemma-2-512-T2-T2b-T8c-tune-queries",
         a3_query_run="A3-megaloc-322-T2-T2b-T8c-tune-queries",
         saved_guess="guess-A7-embeddinggemma-2-512-full.npz",
@@ -474,13 +489,17 @@ def add_form(
     a3 = np.load(folder / A3_FILE, mmap_mode="r")
     _index_of(a3, a3_spec, folder / A3_INDEX_FILE, threads)
     crops = 0
-    crops_nprobe = 0
     if has_crops(folder):
         coords = np.load(folder / COORDS_FILE, mmap_mode="r")
         crops = int(coords.shape[0])
         spec = factory(crops, CROPS_PER_LIST, crops_code)
         _index_of(coords, spec, folder / CROPS_INDEX_FILE, threads)
-        crops_nprobe = _nprobe(lists_for(crops, CROPS_PER_LIST))
+    return form_for(rows, crops, shortlist)
+
+
+def form_for(rows: int, crops: int, shortlist: int = FORM_SHORTLIST) -> BundleForm:
+    """How a bundle of `rows` images and `crops` crops reads its indexes."""
+    crops_nprobe = _nprobe(lists_for(crops, CROPS_PER_LIST)) if crops else 0
     return BundleForm(_nprobe(lists_for(rows, IMAGES_PER_LIST)), crops_nprobe, shortlist, crops)
 
 

@@ -47,7 +47,7 @@ def test_full_build_maps_every_base(full: Settings) -> None:
     build = build_full(full)
     records = _records(full)
 
-    assert {r.collection for r in records.values()} == set(Collection)
+    assert {r.collection for r in records.values()} == set(Collection) - {Collection.AUTOR}
     # Joconde: the bucket's renamed copies go; publishable only when the July export says so.
     copies = records["50010004377"]
     assert len(copies.images) == 7

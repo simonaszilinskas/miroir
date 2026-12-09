@@ -46,7 +46,9 @@ SHORTLIST = 2000
 #: Rows quantised at once.
 BLOCK_ROWS = 8192
 #: Rows of a scan turned to float32 at once, and scans of them side by side.
-SCAN_ROWS = 1 << 18
+#: Rows a scan turns to float32 at once, per thread: 92 MB each at 768 numbers. 1 << 18 held
+#: 6 GB at once on a machine with 6 GB free.
+SCAN_ROWS = 1 << 15
 SCAN_WORKERS = 8
 #: Reads of whole vectors at once: a network disk serves many at a time.
 DISK_READERS = 64

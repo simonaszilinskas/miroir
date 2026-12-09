@@ -28,9 +28,11 @@ from miroir.config import DATA_DIR_VARIABLE, Settings
 from miroir.jobs.bulk import (
     IMAGE_LIST_KEY,
     JULY_LIST_KEY,
+    VECTORS_ROOT,
     JobState,
     JobStatus,
     check_key,
+    embed_job,
     status_key,
 )
 from miroir.jobs.objects import Bucket, bucket_name, s3_client
@@ -51,6 +53,8 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
     from types_boto3_s3 import S3Client
+
+    from miroir.index.pop_all import Build
 
 logger = logging.getLogger(__name__)
 
@@ -259,6 +263,19 @@ def session(
         shutil.rmtree(keys, ignore_errors=True)
 
 
+def death_key(job: str) -> str:
+    return f"failures/{job}-death.txt"
+
+
+def record_death(s3: S3Client, bucket: str, job: str, shards: Sequence[int], tail: str) -> None:
+    """A job whose processes are gone cannot say so itself: a hard kill leaves its status at
+    "running". Write the failure and how it ended, before the machine goes."""
+    s3.put_object(Bucket=bucket, Key=death_key(job), Body=tail.encode())
+    for shard in shards:
+        status = JobStatus(job, shard, 1, state=JobState.FAILED, note=f"no process: {tail[-400:]}")
+        s3.put_object(Bucket=bucket, Key=status_key(job, shard), Body=status.to_json().encode())
+
+
 def run_unattended(
     settings: Settings,
     launch: Launch,
@@ -294,6 +311,7 @@ def run_unattended(
             alive = int(shell.run(launch.alive, check=False).strip() or "0")
             if alive == 0:
                 tail = shell.run(launch.logs, check=False)
+                record_death(s3, bucket, launch.job, launch.shards, tail)
                 msg = f"{launch.job}: no process left and not every shard done:\n{tail[-4000:]}"
                 raise RuntimeError(msg)
             if time.time() > machine.deadline - 300:
@@ -301,7 +319,15 @@ def run_unattended(
                 raise TimeoutError(msg)
 
 
-def download_launch(settings: Settings, shards: Sequence[int], of: int, workers: int) -> Launch:
+def download_launch(  # noqa: PLR0917 (one call site)
+    settings: Settings,
+    shards: Sequence[int],
+    of: int,
+    workers: int,
+    job: str = "download",
+    list_key: str = IMAGE_LIST_KEY,
+    rate: float = 0.0,
+) -> Launch:
     """Shards of `miroir scw download`, `workers` threads each, on a machine without a GPU."""
 
     def start(shell: Shell, machine: Machine) -> None:
@@ -310,16 +336,17 @@ def download_launch(settings: Settings, shards: Sequence[int], of: int, workers:
         for shard in shards:
             start_cpu_process(
                 shell,
-                f"download-{shard}",
-                f"scw download --shard {shard} --of {of} --workers {workers}",
+                f"{job}-{shard}",
+                f"scw download --shard {shard} --of {of} --workers {workers} --job {job} "
+                f"--list-key {shlex.quote(list_key)} --rate {rate}",
             )
 
     return Launch(
-        job="download",
+        job=job,
         shards=tuple(shards),
         start=start,
         alive="pgrep -fc 'miroir scw [d]ownload' || true",
-        logs=f"tail -n 30 {REMOTE_ROOT}/download-*.log",
+        logs=f"tail -n 30 {REMOTE_ROOT}/{job}-*.log",
     )
 
 
@@ -348,9 +375,11 @@ def embed_launch(
     a3_batch: int,
     check: int,
     a7_trials: str = "",
+    root: str = VECTORS_ROOT,
+    skip_key: str = JULY_LIST_KEY,
 ) -> Launch:
     """Pieces `first`..`last` of `miroir scw embed`, in the job image on a GPU machine."""
-    job = f"embed-{first}-{last}"
+    job = embed_job(first, last, root)
 
     def start(shell: Shell, machine: Machine) -> None:
         build_image(shell, settings)
@@ -362,7 +391,7 @@ def embed_launch(
         shell.run(
             f"{run} --name embed --gpus all --shm-size 8g {IMAGE_TAG} scw embed "
             f"--first {first} --last {last} --a7-batch {a7_batch} --a7-streams {a7_streams} "
-            f"--a3-batch {a3_batch} --check {check}"
+            f"--a3-batch {a3_batch} --check {check} --root {root} --skip-key {skip_key}"
             + (f" --a7-trials {a7_trials}" if a7_trials else "")
         )
 
@@ -381,7 +410,7 @@ def embed_launch(
 BUILD_ROOT = "/data"
 
 
-def index_launch(settings: Settings) -> Launch:
+def index_launch(settings: Settings, build: Build) -> Launch:
     """`miroir scw build-pop-index` on a machine with much memory and a large disk."""
 
     def start(shell: Shell, machine: Machine) -> None:
@@ -389,17 +418,17 @@ def index_launch(settings: Settings) -> Launch:
         start_watch(shell, machine)
         start_cpu_process(
             shell,
-            "pop-index",
-            f"scw build-pop-index --work {BUILD_ROOT}/work",
-            env={DATA_DIR_VARIABLE: f"{BUILD_ROOT}/inputs"},
+            build.job,
+            f"scw build-pop-index --work {BUILD_ROOT}/work --index {build.name}",
+            env={DATA_DIR_VARIABLE: f"{BUILD_ROOT}/{build.inputs}"},
         )
 
     return Launch(
-        job="pop-index",
+        job=build.whole_job,
         shards=(0,),
         start=start,
         alive="pgrep -fc 'miroir scw [b]uild-pop-index' || true",
-        logs=f"tail -n 40 {REMOTE_ROOT}/pop-index.log",
+        logs=f"tail -n 40 {REMOTE_ROOT}/{build.job}.log",
     )
 
 

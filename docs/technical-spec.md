@@ -1,47 +1,19 @@
 # MIROIR: technical specification
 
-Status: PoC. Written as the plan, updated 2026-10-19. Sections 1, 2, 5, 6, 8 and 10 still hold the first plan; a note at the head of each says what was built instead. What runs today: [prototype.md](prototype.md). Read [functional-spec.md](functional-spec.md) first.
+Status: PoC, updated 2026-11-18. This file holds what the code cannot say: decisions and why, measured numbers, contracts with outside services, privacy and cost rules, known limits. Sections 5, 6 and 10 now hold only short pointers, kept so links to them still work. What runs today: [prototype.md](prototype.md). Read [functional-spec.md](functional-spec.md) first.
 
 ## 1. Overview
 
-> **Built (2026-10-19): not as drawn below.** Since 2026-11-03 every GPU job runs on a Scaleway machine; before, on Modal. GPUs embed every image with EmbeddingGemma 2 (A7) and MegaLoc (A3); the vectors come back as NumPy files (§7.1, §7.3). `miroir web build-index` packs them, the records and the routing weights into a bundle in the index bucket. The search runs on one L4 (§8; the demo machine since 2026-11-03): it embeds the query, scores every image exactly with NumPy, and mixes in a BM25 word score. There is no OpenSearch, no tile index, no Docker and no caption of collection images. Grounding DINO tiny draws the outlines; Qwen3-VL 4B reads an archive print's caption at search time. Each result card shows a level instead of a "not found" flag.
-
-```mermaid
-flowchart LR
-  subgraph Offline["Indexing (GPU, batch)"]
-    X[POP JSONL exports] --> M[Mappers per base]
-    M --> F[Image fetcher]
-    F --> E[Embedders: SigLIP 2, DINOv2]
-    F --> T[Tiler]
-    T --> E
-    F --> C[Captioner via OpenRouter]
-    E --> I[(OpenSearch: images, tiles)]
-    C --> I
-    M --> I
-  end
-  subgraph Online["Search (CPU)"]
-    W[Mobile website] --> A[Search API]
-    A --> D[Object detector]
-    A --> Q[Query embedders]
-    A --> I
-  end
-```
-
-The indexing pipeline turns POP records into one OpenSearch document per image. Each document holds image vectors and the record's text and filter fields. A second index holds vectors for image tiles, used for detail search. The search API embeds the query, runs one hybrid query (text plus vectors, with filters), groups hits by building or object, and decides between "match" and "not found".
-
-Everything runs in Docker so the stack can move to the Ministry's cloud unchanged. Open models run on our own machines. Closed models, reached through OpenRouter, take part in the experiments as reference points ([experiments.md](experiments.md)).
+GPU machines on Scaleway (on Modal until 2026-11-03) embed every image with EmbeddingGemma 2 (A7) and MegaLoc (A3); the vectors come back as NumPy files (§7.1, §7.3). `miroir web build-index` packs them, the records and the routing weights into a bundle in the index bucket. The site runs on one Scaleway CPU machine, powered on for demos (POP2-HM-8C-64G, no GPU, €0.42 an hour), and serves `pop-full-crops-cpu`: 4.8 million image rows, in 25 to 27.6 GB of memory. A photo search embeds the photo, takes shortlists from FAISS IVF-PQ indexes, scans EmbeddingGemma 2 in int8, rescores MegaLoc from disk (`miroir.web.vector_index`, `miroir.web.engine`) and mixes in a BM25 word score; it takes about 7 s. A photo routed to A7 at weight 1.0 skips MegaLoc. There is no OpenSearch, no tile index and no caption of collection images. Grounding DINO tiny draws the outlines. On the CPU site Mistral Large 4, through Mistral's API, reads an archive print's caption from its card with the print painted over (`miroir.web.hosted_caption`, §9); a GPU site uses Qwen3-VL 4B. Each result card shows a level instead of a "not found" flag. Closed models, reached through OpenRouter, take part in the experiments as reference points ([experiments.md](experiments.md)).
 
 ## 2. Stack
 
-| Part | Choice | Built (2026-10-19) |
-|---|---|---|
-| Language | Python 3.12 for pipeline, API and evaluation | As planned |
-| API | FastAPI | As planned (`miroir.web.app`) |
-| Models | PyTorch with Hugging Face `transformers` | As planned, only on a Scaleway GPU machine (`src/miroir/remote/`) |
-| Search | OpenSearch with the k-NN plugin (Faiss HNSW) and a hybrid search pipeline | Dropped: exact cosine search over the vectors on the GPU, ranking and BM25 in NumPy (`miroir.web.engine`, `miroir.eval.bm25`) |
-| Website | SvelteKit with Tailwind, phone-first | Dropped: one page, React with the State design system (`@codegouvfr/react-dsfr`, since 2026-11-03; before, plain JavaScript), built from `web-ui/` into `src/miroir/web/ui/` and served by FastAPI |
-| Captions | A vision model through OpenRouter, picked in week 1 on cost and French quality | Dropped for collection images (option B3 never ran). Qwen3-VL 4B on the site's GPU reads archive print captions at search time |
-| Deployment | Docker Compose: `opensearch`, `api`, `web`, `worker`. A GPU machine runs the indexing jobs | Dropped: until 2026-11-03 the site ran on Modal and so did the indexing jobs. Since then jobs run on Scaleway GPU machines that live one command, and the site on one Scaleway machine powered on for demos, by `miroir demo up` or by a visitor through a Serverless Function that holds the journal and budget in Object Storage (prototype.md, section Hosting) |
+- **Python 3.12 and FastAPI** (`miroir.web.app`) for pipeline, site and evaluation.
+- **PyTorch with Hugging Face `transformers`**, only on Scaleway machines (`src/miroir/remote/`): the GPU machines that run jobs, and the CPU demo machine. Never on the Mac.
+- **No OpenSearch.** FAISS shortlists on the CPU, ranking and BM25 in NumPy (`miroir.web.engine`, `miroir.eval.bm25`), over one bundle of files (§5).
+- **One React page** with the State design system (`@codegouvfr/react-dsfr`, since 2026-11-03; before, plain JavaScript), built from `web-ui/`, served by FastAPI. Not SvelteKit.
+- **No captions of collection images** (option B3 never ran). Only an archive print's caption is read, at search time.
+- **No Docker Compose.** Jobs run on Scaleway GPU machines that live for one command; the site runs on one Scaleway machine powered on for demos, by `miroir demo up` or by a visitor through a Serverless Function that keeps the journal and budget in Object Storage (prototype.md, section Hosting). Until 2026-11-03 both ran on Modal.
 
 ## 3. Data
 
@@ -55,9 +27,9 @@ Each POP export is a folder holding `<base>.jsonl` (one record per line, POP fie
 | `joconde` | 33,000 | 32,997 | 54,825 | 12,000 records have 2 or more views |
 | `rose-valand` (base `rose-valland`, Mongo collection `mnr`) | 2,400 | 2,400 | 16,961 | Median 4 images per record, max 52 |
 
-"Kept" counts records left with at least one image after the skips in 3.3: 101,386 records and 137,775 images in all. `uv run miroir records build` writes them to `records.parquet` and `images.parquet` in `MIROIR_DATA_DIR`, and warns when a count differs from this table. Every table of the data dir is written to a temporary file and renamed when complete, so a failed build keeps the last good one; each carries a schema version (`records/store.py`), and a reader refuses a table of another version or with other columns: rebuild it.
+"Kept" counts records left with at least one image after the skips in 3.3: 101,386 records and 137,775 images in all. `miroir records build` warns when a count differs from this table. A failed build keeps the last good table, and a reader refuses a table of another schema version: rebuild it (`miroir.records.store`).
 
-The full export of every POP record with an image (3.4) uses the same format and adds Mérimée, Palissy and Muséofile. `uv run miroir records build-full` maps it into separate tables (11.1); each new mapper keeps only the fields of 3.2.
+The full export of every POP record with an image (3.4) uses the same format and adds Mérimée, Palissy and Muséofile, mapped into separate tables (11.1); each new mapper keeps only the fields of 3.2.
 
 ### 3.2 Common record model
 
@@ -127,18 +99,11 @@ Every mapper turns a POP record into this shape:
 | `enluminures` | 76,373 REFs in the bucket | all | One notice page each: about 22 hours |
 | `rose-valland`, `museo` | from the bucket | see `metadata.json` | |
 
-**Rerun.** Each step resumes where it stopped: a CSV download goes on from the bytes it has (a server that ignores `Range` sends the whole file, which replaces the partial one), and a line half-written when a run stopped is dropped. `build` skips a base whose sources are unchanged: CSV etags, field maps, the bucket listing and the scraped pages. `all` runs the steps in order:
-
-```sh
-python3 scripts/pop_full_export.py all      # download, list-images, fieldmap, scrape, build
-python3 scripts/pop_full_export.py status   # records and images per base, GB on disk
-```
-
-The script stops when the output folder passes 8 GB (`--max-gb`). Lookups go through SQLite files under `_raw/`, so memory stays small.
+**Rerun.** A rerun resumes where it stopped and rebuilds only a base whose sources changed; see `--help`. Lookups go through SQLite files, so memory stays small.
 
 ## 4. Models
 
-> **Chosen (2026-10-19).** Image search: EmbeddingGemma 2 (A7) and MegaLoc (A3), weighted per photo (G5). Words: A7's text vector with BM25. Outlines: Grounding DINO tiny. Archive print captions: Qwen3-VL 4B. The agentic search: Mistral Large 4 through OpenRouter (§8.1). Every run is in [results.md](results.md).
+> **Chosen (2026-10-19).** Image search: EmbeddingGemma 2 (A7) and MegaLoc (A3), weighted per photo (G5). Words: A7's text vector with BM25. Outlines: Grounding DINO tiny. Archive print captions: Qwen3-VL 4B where a GPU serves the site; on the CPU site, Mistral Large 4 through Mistral's API (§9). The agentic search: Mistral Large 4 (§8.1). Every run is in [results.md](results.md).
 
 The models below are the starting point only. [experiments.md](experiments.md) compares them with every serious alternative: Qwen3-VL-Embedding, EmbeddingGemma 2, DINOv3, MegaLoc, SAM 3, geometric re-ranking and others. The winners replace them. Open models are preferred. A closed model enters the stack only if it wins by more than the error bar.
 
@@ -151,13 +116,13 @@ The models below are the starting point only. [experiments.md](experiments.md) c
 
 Vectors are L2-normalised, so we score with inner product. Their size depends on the model chosen: 1,024 for DINOv2 ViT-L and 1,152 for SigLIP 2 so400m.
 
-**OpenRouter.** `uv run miroir embed openrouter --option A9 --gallery screening-20k-publishable [--probe]` sends images, resized to 512 px on the long side as base64 JPEG, to the standard `/embeddings` endpoint. `--queries T1` does the same for a set's tune-half query images; repeat it (`--queries T2 --queries T2b --queries T8c`) to put several sets' queries in one run, named after them (`A9-gemini-embedding-2-512-T2-T2b-T8c-tune-queries`). Images come from their bucket URL; when that answers 404, from the IIIF image service for the same file. A bounded cache keeps the resized copies in `MIROIR_DATA_DIR/cache/images/<size>-<recipe>/` (`images.fetch.cache_key`; the GPU machine's images bucket uses the same keys): each image is turned upright as its EXIF says, made RGB (transparency on white, 16-bit grey scaled), then shrunk with LANCZOS. Recipe v2 since 2026-11-04; vectors made before it came from v1 images, which skipped the turn and shrank palette images with NEAREST. The embedder refuses image ids from records that are not `publishable`. The Batch API halves the price but, tested on 2026-10-12, it takes images only in chat calls: an image sent to `google/gemini-embedding-2:batch` comes back "Multimodal embedding inputs are not supported", while `google/gemini-3.5-flash-lite:batch` described an image given by URL. So image embeddings pay the standard price; text embeddings (T6, T7 queries, captions) and captions go through `:batch`. `google/gemini-embedding-2:batch` works for text although OpenRouter's model lists leave it out. Chat batches take an image only as a public http(s) URL, never a data URL; Google timed out fetching IIIF URLs, which resize on demand, so `miroir vlm ask` (step H1) sends the asset bucket URL. A batch just created can answer 404 for a minute or two: the client waits that out, and the describer keeps unfinished batch ids in a `.pending` file next to its answers so a stopped run collects them instead of paying again; a batch leaves `.pending` only once its cost is logged and its answers saved. `--no-batch` sends a batch model's images to the standard endpoint at 512 px under its own label (`H1-<model>-standard`), so it has its own probe; a batch probe records the size it really sends (0: the image as POP serves it). Commons query photos go through the standard endpoint only.
+**OpenRouter.** Images go as 512 px JPEG, from their bucket URL or, when that answers 404, from the IIIF image service (`miroir.images.fetch`). Vectors made before 2026-11-04 came from recipe v1 images, which skipped the EXIF turn and shrank palette images with NEAREST. The embedder refuses image ids from records that are not `publishable`. The Batch API halves the price but, tested on 2026-10-12, it takes images only in chat calls: an image sent to `google/gemini-embedding-2:batch` comes back "Multimodal embedding inputs are not supported", while `google/gemini-3.5-flash-lite:batch` described an image given by URL. So image embeddings pay the standard price; text embeddings (T6, T7 queries, captions) and captions go through `:batch`. `google/gemini-embedding-2:batch` works for text although OpenRouter's model lists leave it out. Chat batches take an image only as a public http(s) URL, never a data URL; Google timed out fetching IIIF URLs, which resize on demand, so step H1 sends the asset bucket URL. A batch just created can answer 404 for a minute or two: the client waits that out. Unfinished batch ids are kept in a `.pending` file beside the answers, so a stopped run collects them instead of paying twice; a batch leaves `.pending` only once its cost is logged and its answers saved. Commons query photos go through the standard endpoint only.
 
-**GPU machine.** Open models run on a Scaleway GPU machine (`src/miroir/jobs/scw_run.py`, `gpu_run.py`); until 2026-11-03 they ran on [Modal](https://modal.com), one function per model family. `uv run miroir embed scw --option <id> --gallery screening-20k-publishable [--probe]` starts a machine, sends the gallery's image ids and URLs, 500 per call, to its worker (DINOv2/v3, SigLIP 2, PE-Core, EmbeddingGemma 2, Qwen3-VL-Embedding), then deletes the machine. The machine fetches each image itself (512 px, IIIF fallback, the same code as above), embeds it, and sends the vectors back; the Mac writes the run (§7.1). The machine is an L4 (24 GB): the cheapest GPU that holds every model, with bf16 and more compute per dollar than a T4. DINO models run in float32 with the DINOv2 eval transform (shorter side 256, centre crop 224) and give the CLS token or GeM (p = 3) over patch tokens; the others use their own preprocessing and pooling, in bf16 (never float16: EmbeddingGemma 2 returns NaN in it). Weights are cached in the weights bucket; gated weights (DINOv3) read `HF_TOKEN`, sent to the machine from `.env`. Only `publishable` images go to the machine (§9), except for the full-sample index (§7.3). Option ids are listed in `src/miroir/jobs/remote_spec.py`. `--queries <set>` (repeatable) embeds test sets' tune query images instead of a gallery.
+**GPU machine.** Open models run on a Scaleway GPU machine (`miroir.jobs.scw_run`, `gpu_run`; options in `miroir.jobs.remote_spec`); until 2026-11-03 they ran on [Modal](https://modal.com). The machine fetches each image itself, embeds it and sends the vectors back; the Mac writes the run (§7.1). The machine is an L4 (24 GB): the cheapest GPU that holds every model, with bf16 and more compute per dollar than a T4. Never float16: EmbeddingGemma 2 returns NaN in it. Only `publishable` images go to the machine (§9), except for the full-sample index (§7.3).
 
 **Commons photos.** Both routes embed Commons query photos (T2, T2b, T8c). The Mac fetches each one's 960 px thumbnail through the same polite client that built the sets (one request at a time, at most 4 a second, a User-Agent naming the GitHub repository), shrinks it to 512 px and keeps it in `MIROIR_DATA_DIR/cache/commons/thumbs/`, so a second model sends no request. OpenRouter gets the JPEG as for POP images; the GPU machine gets the bytes in the call, since it never fetches from Wikimedia. Commons photos are openly licensed, so the privacy check lets them through.
 
-**Growing a gallery.** A run on `screening-20k-publishable` plus a run on `screening-v2-publishable-delta` make the `screening-v2-publishable` run, with nothing embedded twice: `uv run miroir eval merge-vectors --run <20k run> --run <delta run> --out <v2 run> --gallery screening-v2-publishable`. `uv run miroir testsets fetched --gallery screening-v2-publishable --vectors <run> ...` then writes `screening-v2-publishable-fetched`, the images every run holds (a few cannot be fetched), so all models are scored on one gallery.
+**Growing a gallery.** `miroir eval merge-vectors` joins a run and its delta into a bigger gallery's run, with nothing embedded twice; `screening-v2-publishable-fetched` keeps the images every run holds (a few cannot be fetched), so all models are scored on one gallery.
 
 Cost is counted on the Mac: each call's wall time times the machine's price, written to the project ledger as `scaleway` (as `modal` before 2026-11-03). The machine's whole life also goes to the Scaleway ledger, in euros, under its own cap. While a call runs, its worst case (its 20-minute timeout at full price) is held against the usable budget (below). A full run needs a 100-image probe of the same model and size, and stops at 1.5 times its projection plus $0.25, or sooner if the budget has less left. Each answer must hold only ids that were sent, once each, or it is refused before it is saved; a run writes only the ids it asked for. Every call that sends an image, or names one for the machine to read, runs the privacy check itself (`ImageGate` in `ScalewayCalls`), whichever command makes it: steps C and E1 and the archive runs too. A cut or a copy made on the Mac is named `<image id>#<key>` so the image it comes from is checked. Model code lives only in `src/miroir/remote/`, imported only on the machine; `tests/test_no_models_on_the_mac.py` imports the CLI and every other module with model imports refused.
 
@@ -167,95 +132,21 @@ Captions are written only for records where `publishable` is true. During experi
 
 ## 5. Indexes
 
-> **Not built.** No OpenSearch index exists. The site reads a bundle of files that `miroir web build-index` writes to `~/miroir-data/web/<index>/` and `miroir web upload` copies to the index bucket: `a7.npy` and `a3.npy` (vectors), `ids.txt`, `catalog.json.gz` (records), `guess.npz` (building or object), `routing.json` (weights per bucket, G5), `levels.json` (card levels), `places.npz` (positions, H2), `publishable.txt.gz` (images that may go to an outside model), `report.json` (scores). The site refuses to start when the files are out of step: every matrix (`a7.npy`, `a3.npy`, `a3_exact.npy`) must hold one row per catalog image, `ids.txt` list them in the catalog's order and `manifest.json` give the same count (`miroir.web.engine.check_bundle`). `DEMO_INDEX` in `src/miroir/config.py` names the bundle the demo machine serves; `WEB_INDEX` the one the Mac reads (`full-f2`). Tiles (5.2) were never built: step D did not run. The fixed weights of 5.3 became G5's weights per bucket.
-
-### 5.1 `images`: one document per image
-
-```json
-{
-  "settings": { "index": { "knn": true } },
-  "mappings": {
-    "properties": {
-      "image_id":    { "type": "keyword" },
-      "image_type":  { "type": "keyword" },
-      "image_url":   { "type": "keyword", "index": false },
-      "ref":         { "type": "keyword" },
-      "entity_id":   { "type": "keyword" },
-      "collection":  { "type": "keyword" },
-      "title":       { "type": "text", "analyzer": "french" },
-      "description": { "type": "text", "analyzer": "french" },
-      "caption":     { "type": "text", "analyzer": "french" },
-      "authors":     { "type": "text", "fields": { "kw": { "type": "keyword" } } },
-      "denomination":{ "type": "keyword" },
-      "domain":      { "type": "keyword" },
-      "period":      { "type": "keyword" },
-      "region":      { "type": "keyword" },
-      "departement": { "type": "keyword" },
-      "commune":     { "type": "keyword" },
-      "dino":   { "type": "knn_vector", "dimension": 1024, "method": { "name": "hnsw", "engine": "faiss", "space_type": "innerproduct" } },
-      "siglip": { "type": "knn_vector", "dimension": 1152, "method": { "name": "hnsw", "engine": "faiss", "space_type": "innerproduct" } }
-    }
-  }
-}
-```
-
-We copy record fields onto every image document. Filters and text matching then work in the same query as the vectors, and the API groups by `entity_id` afterwards.
-
-### 5.2 `tiles`: detail search (F5)
-
-Each image is cut into 1 + 4 + 9 overlapping tiles (whole, 2×2, 3×3, with 25% overlap). Only `dino` is stored, with `image_id`, `entity_id` and the filter fields. That gives about 14 vectors per image, so roughly 1.9 million for the first 138,000 images.
-
-Index Rose Valland first. Extend to all images if the score is good and memory allows. Use Faiss byte or fp16 encoding if memory runs short.
-
-### 5.3 Hybrid search pipeline
-
-```json
-PUT /_search/pipeline/miroir-hybrid
-{
-  "phase_results_processors": [
-    { "normalization-processor": {
-        "normalization": { "technique": "min_max" },
-        "combination": { "technique": "arithmetic_mean", "parameters": { "weights": [0.2, 0.5, 0.3] } }
-    } }
-  ]
-}
-```
-
-The weights apply to `[text, dino, siglip]`. We tune them on the test sets, and the API drops the subqueries a search doesn't need (no text query, no photo).
+No OpenSearch index was built; the bundle replaced it. Bundle files: `miroir.web.bundle`, `miroir.web.vector_index`. The site refuses a bundle whose files are out of step (`miroir.web.engine.check_bundle`). Tiles: step D never ran. The planned fixed weights became G5's weights per bucket.
 
 ## 6. Search API
 
-> **Built differently (2026-10-19).** Every route sits behind the shared password, under `/api`: `POST /login`, `/logout`, `/warm` (wakes the GPU), `/search`, `/detect`, `/chat/open`, `/chat/send`, `/chat/events`; `GET /me`, `/stats`, `/facets` (filter values, not counts), `/examples`, `/examples/{id}/image`, `/entity/{entity_id}` (a building or object with its POP images), `/chat/status`. `/search` follows 6.2 without tiles: it embeds the photo, picks the weights for its bucket, scores every image, groups by entity, and adds BM25 for words, the position prior (H2) and the caption of an archive print. 6.3's single cut-off became card levels (§8). A warm search takes about 0.9 s from a browser on an L4.
-
-### 6.1 Endpoints
-
-| Method | Path | Does |
-|---|---|---|
-| `POST` | `/detect` | Takes a photo and returns boxes with labels and scores |
-| `POST` | `/search` | Takes a photo and/or a box and/or text, plus filters. Returns grouped results and a match flag |
-| `GET` | `/records/{ref}` | Returns a record with all its images |
-| `GET` | `/facets` | Returns filter values with counts for the current search |
-
-### 6.2 `/search` steps
-
-1. Crop the photo to the box, if one was given.
-2. Embed the crop with DINOv2 and SigLIP 2. Embed any text with SigLIP 2.
-3. Run a hybrid query on `images`: `match` on `title`, `description`, `caption`, `authors` plus `knn` on `dino` and `siglip`, with the filters as a top-level `filter`. Return the top 200 hits.
-4. If a box was given, also run `knn` on `tiles` and merge the two lists by reciprocal-rank fusion.
-5. Group hits by `entity_id` and score each group by its best hit. Within the group, keep the best-matching image to display and the cover image.
-6. Compare the top group's DINOv2 similarity with the "not found" cut-off (6.3). Return `match: true|false` and the top 20 groups.
-
-Target: under 3 seconds per search on CPU, detection included.
+The routes are in `miroir.web.app`. The planned single "not found" flag became card levels (§8).
 
 ### 6.3 "Not found" cut-off
 
-Build a set of queries whose answer is *not* in the index by removing their records before searching (set T8, section 7). Choose the lowest cut-off that keeps confident-but-wrong answers under 5% on that set. Then report the match rate it leaves on the in-index queries.
+The lowest cut-off that keeps confident-but-wrong answers under 5% on T8 (`miroir.web.calibrate`, card levels in `miroir.web.levels`).
 
 ## 7. Evaluation
 
 This section defines the test sets. [experiments.md](experiments.md) says how we use them to compare options: halves, measures, error bars and rounds.
 
-`uv run miroir testsets build` builds T1, T3, T5 and T8 from `records.parquet` and `images.parquet` in about a second, and T2, T2b and T8c from `commons.parquet` when it exists. `uv run miroir testsets commons [--check-sample <file.json>]` writes `commons.parquet` (Commons photos, below), then runs the same build. Its first run sends about 3,400 requests to Wikidata, the Commons API and Commons thumbnails (one at a time, at most 4 a second, with `maxlag`, a User-Agent naming the project) and takes about an hour; every answer is kept in `MIROIR_DATA_DIR/cache/commons/`, so a rerun takes 20 seconds and sends nothing. Delete that folder to read Commons afresh, which gives new sets. Every draw is seeded with `config.SEED`, so the same records always give the same sets. A new export gives new sets: rebuild only between rounds, never between runs you compare. `uv run miroir eval run` scores a pipeline configuration against a set and writes `eval/results/<round>/<step>-<option>.json`, which is committed.
+Reading Commons the first time sends about 3,400 requests to Wikidata, the Commons API and Commons thumbnails (one at a time, at most 4 a second, with `maxlag`, a User-Agent naming the project) and takes about an hour; every answer is cached, so a rerun takes 20 seconds and sends nothing. Every draw is seeded with `config.SEED`, so the same records always give the same sets. A new export, or a fresh read of Commons, gives new sets: rebuild only between rounds, never between runs you compare. Result files in `eval/results/` are committed.
 
 **Query format.** Each half is a JSONL file, one query per line: `query_id`, `set_id`, `entity_id` (what the query image shows), `query_image_id`, `expected_entity_ids` (empty for T8), `exclude_image_ids` and, for T3 only, `scene_image_ids`. For T2, T2b and T8c, `query_image_id` is a Commons photo: `commons-` and 16 hex characters of SHA-1 over the file title. `commons.parquet` gives its URLs, licence and author. No set has boxes: the export holds none (see T3).
 
@@ -326,19 +217,11 @@ Known label noise, to measure with a hand check of 100 tune queries (done 2026-1
 - A coin or medal photo may show the other face than the Joconde image.
 - T8c entities have no image under their id, but a record of another id may still show them (a `PM` object record, an ensemble listed under another `PA`).
 
-Their query vectors come from a run of their own (`--queries`, §4); score with `--query-vectors <run>`.
+Their query vectors come from a run of their own (§4).
 
 ### 7.1 Vector contract
 
-Every embedding run, wherever it ran (OpenRouter, another hosted service, a remote job; never the Mac), hands the harness one folder, `MIROIR_DATA_DIR/vectors/<run>/` (`Settings.vectors_path(run)`):
-
-| File | Content |
-|---|---|
-| `vectors.npy` | NumPy array, float16, shape (count, dim), C order. Every row finite and L2-normalised (norm within 0.005 of 1) |
-| `ids.txt` | `count` lines, UTF-8. Line *i* is the id of row *i*: an `image_id` from `images.parquet` for POP, any unique string without spaces for a benchmark |
-| `meta.json` | `format_version` (1), `dtype` ("float16"), `dim`, `count`, and `info`: `option` (experiments.md id, e.g. "A1"), `model` (exact model id), `resolution` (pixels on the side the model saw), `pooling` ("cls", "gem", "vlad", "api"), `gallery` (which image list: "screening-20k", "full", "amstertime"), `created` (date), `cost_usd`, `wall_time_s`, `route` ("openrouter", "hosted" for any other hosted service, named in `notes`, "hf-jobs"), `notes` |
-
-Write a run with `miroir.eval.vectors.write_vectors`: it normalises, casts to float16, checks, and writes `meta.json` last, so a folder without it is an unfinished run. Read with `read_vectors`, which checks every rule above. `uv run miroir eval check-vectors <run>` runs the same check. A run name says what it holds, e.g. `A1-dinov2-vitl14-224-screening-20k`; a finished run is never overwritten.
+Contract: `miroir.eval.vectors`. Every embedding run, wherever it ran (OpenRouter, another hosted service, a remote job), hands the harness one folder of unit vectors with their ids. Never computed on the Mac; a finished run is never overwritten.
 
 ### 7.2 Scoring and result files
 
@@ -346,13 +229,7 @@ Write a run with `miroir.eval.vectors.write_vectors`: it normalises, casts to fl
 
 For each query we keep the rank of the first right entity and its average precision (over the right entities in the gallery). From those: hit rate at 1, 5 and 10, and mAP, each with a 95% bootstrap interval (1,000 resamples, seed `config.SEED`). A resample draws clusters, not queries (`sets.cluster_of`): a building or object, or for T3 its room photo; each per-query score keeps its `cluster` in the result file, and a score without one counts as its own cluster (files written before 2026-11). Two runs on the same queries are compared with a paired bootstrap of their difference over the same clusters.
 
-| Command | Does |
-|---|---|
-| `miroir eval run --round R1 --step A --option <label> --vectors <run> --set T1 --gallery screening-20k` | Score one tune half; add `--query-vectors <run>` when the queries were embedded apart (T2). It never opens a sealed half |
-| `miroir eval r4 freeze --index <bundle> [--index <runner-up>]`, `miroir eval r4 embed --option <A7> --max-usd <usd>` (and `--option <A3>`), `miroir eval r4 run` | Round R4, the only code that reads a sealed half (`miroir.eval.r4`). `freeze` writes `eval/r4.json`, committed first: a SHA-256 of each file that sets a bundle's ranking (routing weights and cut-offs, type guess, card levels, sure margin, catalog, ids, manifest, vectors, PCA projection, int8 store, every crop file; it reads the whole bundle, up to 190 GB, in `freeze` and again in `run`) and the runs the sealed Commons photos will have. `embed` embeds the sealed T2, T2b, T8c photos (paid, Scaleway). `run` refuses a bundle that differs from the freeze or one already scored, then scores every sealed half with the site's ranking (`measure.site_search`) into `eval/results/R4/G-site-<index>.json`, and the not-found and card level shares into `R4/G-detail/` |
-| `miroir eval compare <a.json> <b.json> --set T1 --gallery screening-20k` | Paired difference a − b per measure, and which wins beyond the error bar |
-| `miroir eval views <result.json> --set T2 --gallery <list>` | A Commons set's tune score split by the view each photo shows (exterior, interior, detail) |
-| `miroir eval summary` | Rebuild the generated table in `docs/results.md` from every result file |
+Only `miroir eval r4` reads a sealed half (`miroir.eval.r4`); its `freeze` writes `eval/r4.json`, a hash of every file that sets a bundle's ranking, and is committed before the sealed halves are scored. `freeze` and `run` each read the whole bundle, up to 190 GB. `run` refuses a bundle that differs from the freeze or one already scored. Commands: `miroir eval --help`.
 
 **Not found (T8, T8c).** A query's confidence is its top entity's score (after fusion, the models' own weighted cosines for the entity fusion put first). Two numbers: the share of T8 queries at or above the cut-off that lets 50% of in-index queries (T1 and T5 tune; T2 and T2b tune for T8c) match, and the share of in-index queries that match at the lowest cut-off keeping T8 matches under 5% (§6.3). Both with 95% bootstrap intervals. A T8 or T8c query hides every gallery image of its entity at search time, also the Commons photos step F2 added under it after the set was built, so it never finds its own building.
 
@@ -362,14 +239,14 @@ Each option's result file, `eval/results/<round>/<step>-<option>.json`, holds th
 
 ### 7.3 Full-sample index
 
-The prototype website searches every image of the working sample (`full.txt`, 137,775 images) with the two R2 models, routed per photo by G4 (results.md). Built 2026-10-12. Since 2026-10-13 the site serves `full-f2` instead: the same images plus 10,221 Commons photos (F2), routed by G5 (prototype.md).
+The prototype website searches every image of the working sample (`full.txt`, 137,775 images) with the two R2 models, routed per photo by G4 (results.md). Built 2026-10-12. From 2026-10-13 the site served `full-f2` instead: the same images plus 10,221 Commons photos (F2), routed by G5 (prototype.md). The Mac's eval steps still read it (`WEB_INDEX`); the demo machine now serves `pop-full-crops-cpu` (§1).
 
 | What | Where | Size |
 |---|---|---|
 | Images, 512 px JPEG | Modal volume `miroir-images`, `/<id[:2]>/<id>.jpg` (the images bucket now keeps them under `512-v2/`, `images.fetch.cache_key`) | 136,731 of 137,775 |
-| EmbeddingGemma 2 (A7), 512 px, bf16 | `miroir-index:/vectors/A7-embeddinggemma-2-512-full/` and `~/miroir-data/vectors/` | 136,731 x 768, 203 MB |
-| MegaLoc (A3), 322 px, float32 | `miroir-index:/vectors/A3-megaloc-322-full/` and `~/miroir-data/vectors/` | 136,731 x 8,448, 2.2 GB |
-| G4 building-or-object guess | `miroir-index:/guess-A7-embeddinggemma-2-512-full.npz` and `~/miroir-data/index/` | 16 KB |
+| EmbeddingGemma 2 (A7), 512 px, bf16 | Modal volume `miroir-index` (July 2026, gone with Modal), `/vectors/A7-embeddinggemma-2-512-full/`, and `~/miroir-data/vectors/` | 136,731 x 768, 203 MB |
+| MegaLoc (A3), 322 px, float32 | Modal volume `miroir-index`, `/vectors/A3-megaloc-322-full/`, and `~/miroir-data/vectors/` | 136,731 x 8,448, 2.2 GB |
+| G4 building-or-object guess | Modal volume `miroir-index`, `/guess-A7-embeddinggemma-2-512-full.npz`, and `~/miroir-data/index/` | 16 KB |
 | Images that failed | `~/miroir-data/index/failed-full.txt` | 1,044 ids |
 
 Both runs follow the vector contract (§7.1): float16, unit rows, `ids.txt`, `meta.json`; both hold the same ids. Settings match R1 exactly, so the 21,785 vectors of `screening-v2-publishable` were reused, not paid for again.
@@ -391,27 +268,11 @@ Phone photos (T2) suffer most: the axes fitted on archive and museum images do n
 
 **Cost.** $7.53 on Modal: image fill $0.24, EmbeddingGemma 2 $5.08, MegaLoc $2.14, probes $0.08. Wall time about 40 minutes per model, eight L4s for EmbeddingGemma 2 and three for MegaLoc.
 
-**Rebuild.** The July run used Modal, eight GPUs at once. On Scaleway one machine runs one call at a time, so each model takes longer:
-
-```sh
-uv run miroir embed images --gallery full --all-images
-uv run miroir embed scw --option A7-embeddinggemma-2-512 --gallery full --all-images --probe
-uv run miroir embed scw --option A7-embeddinggemma-2-512 --gallery full --all-images \
-  --reuse A7-embeddinggemma-2-512-screening-v2-publishable --max-usd 7.5 --max-hours 8
-uv run miroir embed scw --option A3-megaloc-322 --gallery full --all-images \
-  --reuse A3-megaloc-322-screening-v2-publishable --max-usd 2 --max-hours 4
-uv run miroir index guess --vectors A7-embeddinggemma-2-512-full
-uv run miroir index pca --fit <gallery run> --dims 1024 --apply <run>   # the PCA test
-```
-
-`--reuse` takes vectors of an earlier run only when model, size, pooling and number type match (runs made on Modal before 2026-11-03 count). On Modal, `--workers` sent several 500-image chunks at once, each to its own GPU; one Scaleway machine takes them one after another. A stopped run resumes from its checkpoint.
+**Rebuild.** Scaleway runs one call at a time, so it is slower than July's 8 GPUs on Modal. `--reuse` takes vectors of an earlier run only when model, size, pooling and number type match (runs made on Modal count).
 
 ### 7.4 Steps H4 and H5 offline: the deployed agent on the test sets
 
-H1 asks a vision model what a photo shows and searches its words. H4 let the model run the search: it saw the photo, called tools, looked at what came back and decided the top 10. Since 2026-11-04 the evaluation runs the very agent the site serves (§8.1): `ChatService`, its method (`chat_method`), tools (`chat_tools`), brief and strings (`chat_prompts`) and model (`chat_model.OpenRouterModel`, Mistral Large 4 through OpenRouter, reasoning low). There is one agent core; the evaluation only swaps its two seams:
-
-- **`ToolBackend`** (`miroir.web.chat`): the first look, the tool searches (image, text, `more_like`, the images to view, unknown filter values) and the detector's outlines. The site serves it on the live engine; `miroir.eval.offline.OfflineBackend` serves it with the site's own `Engine` and `ToolSearch` over the bundle the Mac's eval steps read (`config.WEB_INDEX`), each query photo's stored A7 and A3 vectors standing in for the models (`SearchRequest.vectors`, `ToolQuery.vectors`). The query's hidden images (its own; for T1 its whole shoot) are taken out of every search (`exclude_images`): they never score and never reach the model. Scores, filters, caps and result lines are therefore the site's; a test checks both backends give the same tool outputs on one catalog. What needs a model cannot run offline and says so to the model: an image search of a transformed photo or of a framed part, words embedded by the text tower, the detector (no outlines are listed) and the mount's caption reader.
-- **`ChatModel`**: `miroir.jobs.agent_calls.CachedModel` wraps the site's model. Every answer is saved in `MIROIR_DATA_DIR/vlm/h4/H5-offline-mistral-large-4-calls.jsonl`, keyed by a hash of the request (images as their data URLs), so a rerun replays it at no cost and the conversation takes the same path (a replayed answer keeps its cost, so the conversation cap acts the same). Every paid call is held against the usable budget and settled with its real cost in the spend ledger (`spend.RunSpend`, option `H5-offline`); the run stops at `--max-usd` and refuses to start if that would pass the usable budget. The conversation keeps the site's caps (`MIROIR_CHAT_CONVERSATION_USD`).
+H1 asks a vision model what a photo shows and searches its words. H4 let the model run the search: it saw the photo, called tools, looked at what came back and decided the top 10. Since 2026-11-04 the evaluation runs the very agent the site serves (§8.1): `ChatService`, its method (`chat_method`), tools (`chat_tools`), brief and strings (`chat_prompts`) and model (`chat_model.OpenRouterModel`, Mistral Large 4 through OpenRouter, reasoning low). There is one agent core; the evaluation swaps only `ToolBackend` (`miroir.eval.offline`: the site's own engine over `config.WEB_INDEX`, with each query photo's stored vectors standing in for the models) and `ChatModel` (`miroir.jobs.agent_calls.CachedModel`). Answers are cached, so reruns are free and take the same path; paid calls go through the spend ledger, the run stops at `--max-usd` and refuses to start past the usable budget, and the conversation keeps the site's caps. A query's hidden images (its own; for T1 its whole shoot) never score and never reach the model. What needs a model cannot run offline, and the model is told so: an image search of a changed photo or of a framed part, the `describe` word search, the detector and the caption reader.
 
 **The simulated visitor** (`miroir.eval.h4_visitor`) writes the goal ("Je cherche ce monument ou cette œuvre précise : qu'est-ce que c'est ?") with the photo and no words, then answers each `ask_visitor` question: a separate model call with no photo, given only what a visitor before the answer knows (`visitor_facts`, the one place that decides it): the commune and département of the answer's record, the kind of thing in plain words from a fixed list, a Joconde object's museum, and the photo's position when the query carries one (shared only when the question offers "Utiliser ma position"). Never a title, author, date or any name POP gives. It answers "je ne sais pas" to anything else and declines `ask_region` (offline, a framed part could not be searched).
 
@@ -419,22 +280,15 @@ H1 asks a vision model what a photo shows and searches its words. H4 let the mod
 
 **Scoring** (`miroir.eval.h4`). Tune halves of T1, T2, T3 and T5 (T2 with the Commons query runs of the bundle's spec). A query's ranking is the cards the agent showed, then its best-so-far, then the site's photo ranking (`Engine.photo_scores`, the first look before a caption or a position); a conversation that ends without results keeps the fallback and counts as a failure. The baseline row "site" is that photo ranking alone, on the same queries; hit@1 and hit@10 with 95% bootstrap intervals and a paired bootstrap against it. `MIROIR_DATA_DIR/vlm/h4/<label>/` keeps `traces.jsonl` (each conversation's log as the site writes it, plus the visitor's answers), `traces-short.txt`, `report.json` (scores, tokens, cost, the projection to every tune query, tools used, refusals, questions by `about`, what `found` said) and, for the 10-photo test, `photos.json`. `--all` writes `eval/results/R3/H-H5-offline-mistral-large-4.json`.
 
-```sh
-uv run miroir vlm h4 --max-usd 1                  # the 10-photo test (T1 2, T2 3 with 2 placed, T3 2, T5 3)
-uv run miroir vlm h4 --sample --per-set 5 --max-usd 2      # 20 queries, scores with intervals
-uv run miroir vlm h4 --all --max-usd <usd>        # every tune query; writes the result file
-```
-
 **H4 before 2026-11-04.** The committed files `H-H4-S1-mistral-large-4.json` (S2, S3 alike), `H-H1-mistral-large-4.json` and `H-H3-A7+H1-mistral-large-4.json`, and the 10-photo table in results.md, come from H4's own agent (deleted): its tools over the `screening-v2-publishable-fetched+F2` gallery, its own brief and schemas, lenient filters, 10 thumbnails a look, 8 tool calls, and none of the site's method (why, best-so-far, look first, the search and stale stops, `found`, the ask rules, `more_like`). Four ways: S1 one JSON plan carried out by code, S2 the plan then a review of its top 20 as thumbnails, S3 a free loop, S4 up to 3 questions then S3, against G5 and H1 redone with the model. They describe a looser agent than the deployed one, which has never been scored on the test sets: that needs a fresh paid run.
 
 ## 8. Website
 
-> **Built (2026-11-03).** A React app in `web-ui/` with the DSFR (`@codegouvfr/react-dsfr`), not SvelteKit, built by `make ui` into `src/miroir/web/ui/`. The home page (`#/`) is the search: one card for a photo, words or both, filters, and a **Rapide / Approfondi** switch (Approfondi is §8.1); photos of POP works float around the title. Login is one shared password set by `miroir web secret`, not accounts. The rest of this list holds as written. What the visitor sees: [prototype.md](prototype.md).
+> **Built (2026-11-03).** A React app in `web-ui/` with the DSFR (`@codegouvfr/react-dsfr`), not SvelteKit, built by `make ui` into `src/miroir/web/ui/`. The home page (`#/`) is the search: one card for a photo, words or both, filters, and a **Rapide / Approfondi** switch (Approfondi is §8.1); photos of POP works float around the title. Login is one shared password set by `miroir web secret`, not accounts. What the visitor sees: [prototype.md](prototype.md). What follows is the plan, with what changed marked.
 
-- **Stack.** SvelteKit with Tailwind, built phone-first. The camera opens through `<input type="file" accept="image/*" capture="environment">`.
 - **Photo view.** After upload, the site calls `/detect` and draws the boxes. Tapping a box, or drawing a new one, calls `/search` with that box.
 - **Results.** One card per group, listed by closeness: its best-matching POP image (a Commons photo of the entity helps the search but is never shown; the card then shows its best POP image), title, place, collection, a link to POP, and a confidence level: "Très proche", "Proche" or "Ressemblance" (`miroir.web.levels`, thresholds per route in the bundle's `levels.json`, set by `miroir web levels` on the tune halves: "Très proche" right at least 80% of the time, on at most 10% of T8 and T8c searches; prototype.md). A "matched on: back of canvas" tag appears when the shown image isn't `main`. Record pages list POP images only.
-- **Login.** Accounts created by an admin and stored hashed in the API's database. No sign-up page. *Changed: one shared password, a session cookie that lasts a week.*
+- **Login.** *Changed:* one shared password and a session cookie that lasts a week, not accounts made by an admin.
 
 ### 8.1 The conversation page (step H5)
 
@@ -449,41 +303,28 @@ An experiment beside the usual search: the **Approfondi** side of the home page'
 
 Words alone work too: the model then has text search, thumbnails and questions, no image search and no framing.
 
-**Tools** (`miroir.web.chat_tools`: name, description, JSON schema and handler of each, in one table, so they could be served as an MCP server unchanged). The searches run where the engine runs (`miroir.web.toolsearch`; on the GPU, `SearchService.tool_search`).
+**Tools.** Names, descriptions, schemas and handlers are in one table in `miroir.web.chat_tools`, so they could be served as an MCP server unchanged. The searches run where the engine runs: on the machine's CPU (`miroir.web.toolsearch`, `SearchService.tool_search`); `more_like` runs no model and reads stored rows. `text_search` is BM25 over record text and lists only records holding a word; its `describe` mode uses the site's own word search (A7's text vector with a little BM25), which lists records by meaning when none holds a word: T7 hit@10 17.6% against 4.8% for BM25 alone. A record with no image of its own lends its words to its entity's images, so a Palissy record whose photos Mémoire holds is found by its own words. `read_record` lets the model check a pick against the photo before it shows it, and take exact words from it for `text_search`.
 
-| Tool | Does |
-|---|---|
-| `image_search(source, model, a7_weight, top_k, filters)` | The photo or the framed part, against the live index: `auto` (G5's routed weight), `A7`, `A3` or `mix`. An archive print on its card is searched without the card, as the site does |
-| `text_search(query, top_k, filters)` | BM25 over record text; lists only records holding a word. A record with no image of its own lends its words to its entity's images (`Catalog.image_words`), so a Palissy record whose photos Mémoire holds is found by its own words |
-| `view_results(entity_ids)` | Up to 8 entities the model has seen, each its image closest to the photo, as 256 px thumbnails |
-| `read_record(entity_ids)` | The records of up to 3 entities the model has seen: title, kind, authors, dates, place and the first 600 characters of the description, 3 records an entity at most. The model checks a pick against the photo before it shows it, and takes exact words from it for `text_search`. Not a search: it uses up none |
-| `more_like(entity_id, model, a7_weight, top_k, filters)` | Records that look like one the model has seen, from that record's stored vectors (the image it looked at, else its cover); `mix` (half each), `A7` or `A3`. No model runs: the GPU container multiplies stored rows (`Engine.stored_cosines`). The record itself is left out |
-| `ask_visitor(question, choices, about, offer_position, offer_region)` | One question, 2 to 4 suggested answers; `about` (place, period, kind, work, text, other) sets the card's icon; the page offers the visitor's position, or framing (a framed part answers the question). Uses no search; at most 3 questions (with `ask_region`) a conversation |
-| `ask_region(reason)` | The visitor frames part of the photo |
-| `show_results(found, summary, results)` | `found` is `exact`, `close` or `none`; up to 10 ids, best first, each with a reason |
+Filters (base, département, commune, domain, period, `near`) favour by default, and `near` adds H2's soft prior. They cut only with `mode: "hard"` (H4's 10-photo test: a hard museum filter took the right plate from 2nd to 21st). An unknown key or value is an error naming the valid ones (for a commune, département, domain or period no record has, the closest ones records use); nothing is searched. A commune matches whichever side POP writes its article on ("Ferté-Bernard (La)" = "La Ferté-Bernard"). A search that repeats an earlier one (the same image search, or a text search with the same filters and most of the same words) is not run, and the model is told to change approach; a search that failed is not a repeat. Each visitor message allows a fixed number of searches and looks at thumbnails; past them the model must show results or ask. A tool that fails (the search engine down, a photo it cannot read) answers with an error the model reads: every tool call gets its reply, and a reply's calls join the conversation only once all are answered. A reply with no tool call gets one reminder per message (Mistral sometimes says what it will do and stops).
 
-Every search and `view_results` also take `why` (required) and `best` (optional).
+**Method.** The first hosted test showed the model drifting: a photo of a gold Roman dish whose rim is set with coins (held by the BnF, not in POP). The first look found gold coins, the closest things we hold. The model never looked at them; it ran five long text searches built on names it guessed, each one further off, and never asked or said the dish was not there. The code now enforces six rules, and the brief explains them. The caps they name are in `miroir.web.chat_method` and `miroir.web.chat_tools`.
 
-Filters (base, département, commune, domain, period, `near`) favour by default: +0.25 on a 0-1 score, and `near` adds H2's soft prior. They cut only with `mode: "hard"` (H4's 10-photo test: a hard museum filter took the right plate from 2nd to 21st). An unknown key or value is an error naming the valid ones (for a commune, département, domain or period no record has, the closest ones records use); nothing is searched. A commune matches whichever side POP writes its article on ("Ferté-Bernard (La)" = "La Ferté-Bernard"). A search that repeats an earlier one (the same image search, or a text search with the same filters and at least 75% of the same words) is not run, and the model is told to change approach; a search that failed is not a repeat. Each visitor message allows 20 searches and 6 looks at thumbnails; past them the model must show results or ask. A tool that fails (the search engine down, a photo it cannot read) answers with an error the model reads: every tool call gets its reply, and a reply's calls join the conversation only once all are answered. A reply with no tool call gets one reminder per message (Mistral sometimes says what it will do and stops).
-
-**Method.** The first hosted test showed the model drifting: a photo of a gold Roman dish whose rim is set with coins (held by the BnF, not in POP). The first look found gold coins, the closest things we hold. The model never looked at them; it ran five long text searches built on names it guessed, each one further off, and never asked or said the dish was not there. The code now enforces six rules, and the brief explains them:
-
-1. Look before you move. When the first look lists results, no search runs until the model has called `view_results` on one of its top 4. A search before that is refused with the ids to look at.
+1. Look before you move. When the first look lists results, no search runs until the model has called `view_results` on one of its first results. A search before that is refused with the ids to look at.
 2. Say why. Each search and look needs a `why`: one French sentence on what the last result showed and what this call tests. Without it the call is refused with an error the model can fix. The page shows it above the step ("Pourquoi : …").
-3. Pivot from evidence. `more_like` follows a record the model has seen. A text query holds at most 5 words; longer ones are refused. The brief says the words come from the visitor, a caption read in the photo, or results already seen, never from a guessed name.
-4. Keep a best-so-far and stop. The model names its closest ids in `best`; each search or look result repeats them, with the searches used. The best-so-far starts as the first look's top 3. A search counts as stale when the model's next search names nothing from it as new in `best`. After 10 searches in one message without a sure match (a first-look card rated "Très proche"), or 4 stale searches in a row, only `ask_visitor`, `show_results`, `ask_region` and `read_record` run, and only they are offered; the model is told why and must call one. Two replies in a row whose every call is refused end the turn. The method is a state machine with no I/O (`miroir.web.chat_method`). `more_like` counts as a search. The count starts again with each visitor message.
-6. Ask when unsure. The brief makes asking a first-class move (when the visitor knows what the model cannot see). The opening tells the model to ask where the photo was taken first when the site guesses a building, no position is known, no caption names the commune and nothing is rated "Très proche" (`early_question`). After 2 searches in one message without a sure match, or a search whose top two scores are within 0.02, that search's result tells it to ask rather than search on blind (once a message, not after a question). A fourth question is refused.
-5. Honest end. `show_results` needs `found`. `exact` needs a first pick the model has looked at, or one the site rated "Très proche". `close` and `none` need a summary for the visitor; `none` always starts "Je ne trouve pas cet objet précis dans les collections." and may show no cards. The page heads the cards by `found` ("Les plus proches dans les collections :"), and does not repeat the model's words when a summary says the same thing.
+3. Pivot from evidence. `more_like` follows a record the model has seen. A text query outside `describe` has a word cap; longer ones are refused. The brief says the words come from the visitor, a caption read in the photo, or results already seen, never from a guessed name.
+4. Keep a best-so-far and stop. The model names its closest ids in `best`; each search or look result repeats them, with the searches used. The best-so-far starts as the first look's best results. A search counts as stale when the model's next search names nothing from it as new in `best`. Past the search cap in one message without a sure match (a first-look card rated "Très proche"), or past the cap of stale searches in a row, only `ask_visitor`, `show_results`, `ask_region` and `read_record` run, and only they are offered; the model is told why and must call one. Two replies in a row whose every call is refused end the turn. The method is a state machine with no I/O (`miroir.web.chat_method`). `more_like` counts as a search. The count starts again with each visitor message.
+5. Ask when unsure. The brief makes asking a first-class move (when the visitor knows what the model cannot see). The opening tells the model to ask where the photo was taken first when the site guesses a building, no position is known, no caption names the commune and nothing is rated "Très proche" (`early_question`). After a few searches in one message without a sure match, or a search whose top two scores are nearly equal, that search's result tells it to ask rather than search on blind (once a message, not after a question). A question past the cap is refused.
+6. Honest end. `show_results` needs `found`. `exact` needs a first pick the model has looked at, or one the site rated "Très proche". `close` and `none` need a summary for the visitor; `none` always starts "Je ne trouve pas cet objet précis dans les collections." and may show no cards. The page heads the cards by `found` ("Les plus proches dans les collections :"), and does not repeat the model's words when a summary says the same thing.
 
 **Logs.** Each conversation is written as JSON lines (`miroir.web.chatlog`), one file per conversation under `<day>/<id>.jsonl`: the visitor's words, each model reply (words, its thinking on Mistral's API, tool calls, cost, tokens, time), each tool call (arguments, `why`, ids listed, refusals, time), the first look's ids, and each turn's end (searches, lock, best-so-far, spending). No photo, framed part or thumbnail, no key, no position (a `near` point is written "(position)"). On the Mac they go to `~/miroir-data/chat-logs/`; on the demo machine to its state folder. `miroir demo chat-logs` copies the hosted ones to `~/miroir-data/chat-logs/hosted/`.
 
-**Streaming.** A turn runs as a task in the site's process and writes events: a step per tool call (its tool, a line such as "Recherche par image (MegaLoc), en priorité : Morbihan · 15 résultats", its why, its thumbnails, and after a search or a look the shortlist: the best-so-far with titles and images), the model's words, a question (with its `about` and what it offers), a request to frame, results, a spending stop, the end of the turn. The page reads them as JSON lines (`POST /api/chat/events`); a stream ends after 110 s (so no request stays open for long) and the page asks again from where it stopped. A dropped stream is read again from the event after the last one seen, with a growing wait, until the turn's end. One stream per conversation: a new one ends the one before ("replaced"). The turn counts as over just before its end event, so the visitor may write again at once; the log is made durable in the background. A turn stops after 300 s of model work (`TURN_S`).
+**Streaming.** Streams end after 110 s so no request stays open; the page resumes from the last event.
 
 **Privacy.** The visitor's own photo, and the part they frame, go to the model: through OpenRouter, or on Mistral's own API when only its key is set (see Model). The page says so in one line and names OpenRouter. Record thumbnails go only for publishable images and Commons photos: `miroir web publishable` runs the `PublishableImages` rule on the Mac and writes the allowed ids into the bundle (`publishable.txt.gz`); every thumbnail id is checked against it before its bytes are read, and again before each request leaves. A bundle without the file sends no record image. Positions are used, never logged, and never sent: the model reads only that the visitor shared one (`near: "visitor"` is resolved on the server).
 
 **Money.** Each conversation stops at `MIROIR_CHAT_CONVERSATION_USD` (default $0.10) and all conversations of a UTC day at `MIROIR_CHAT_DAY_USD` (default $2). A call is refused when it could pass a cap, guessing its cost from the last call's; the page then says so and offers the usual search. Each call holds that guess against the day's cap until its real cost is added (`miroir.web.chat_spend.Budget`, in the site's process), so conversations calling at once cannot each pass it. A call that timed out may have been paid for: it counts its guess. An OpenRouter answer without a cost is priced from its tokens at Mistral's prices. Each paid call is logged with its cost, the conversation's total and the day's (never the key). Mistral's answers carry no price, so the cost is worked out from the tokens at the prices typed into `miroir.jobs.mistral.PRICES` ($2 per million input tokens, $0.20 cached, $6 output: the highest quoted on release day, since Mistral's price page did not list the model yet). Check them against the bill in Mistral's console and lower them; a model with no price there is refused. The day's total lives in a file on the demo machine's disk (`chat-days.json`), so a restarted site keeps it; on the Mac in `~/miroir-data/spend/chat-days.json`, and each paid call also goes to the project ledger.
 
-**Model.** Mistral Large 4 through OpenRouter (`mistralai/mistral-large-4-0`) as H4, reasoning low, 3,000 output tokens, when `OPENROUTER_API_KEY` is set (the owner's choice, 2026-11-02); otherwise on Mistral's own API (`mistral-large-4`, `miroir.jobs.mistral`). `miroir.web.chat.chat_model` makes that choice for the site and for `miroir web dev`. On Mistral's API the model always reasons before it answers (it refuses "none"): reasoning "low" keeps a turn quick, temperature 0 with top_p 1, and 3,000 output tokens leave room for the thinking. The answer comes back as a thinking part, then the text; only the text counts as the answer, and the thinking goes to the logs. Open, takes images and tools. Older thumbnails are replaced by a note after the last 12, to keep each request small; each image is encoded once, off the event loop. A call is sent twice at most, the second time only when the first surely did not run (no connection, 429, 502, 503), never after a read timeout (90 s without a byte of the answer); it runs in a thread pool of its own (`miroir.web.chat_model`). The searches keep the cosines of the last 4 photos, so a conversation embeds its photo once. A smoke test against the fake engine (2026-10-16, 3 conversations, 17 calls, $0.082) showed the tool calls work as written; it also led to the reminder, the separate thumbnail cap, the French-only rule for anything the visitor reads, and the commune article fix. A turn cost about $0.02-0.04 through OpenRouter. A second smoke test after the method (2026-10-16, words only, fake engine, 3 conversations, 18 calls, $0.062): the model looked before it searched, gave a why at every step, ran `more_like` from a vase it had looked at, hit the 3-search stop and the stale stop, and ended a "gold Roman dish with coins" search with `found: none` and the closest coins and dishes.
+**Model.** Mistral Large 4 (open, takes images and tools), through OpenRouter when `OPENROUTER_API_KEY` is set (the owner's choice, 2026-11-02), else on Mistral's own API (`miroir.web.chat_model`). On Mistral's API the model always reasons before it answers (it refuses "none"): reasoning "low" keeps a turn quick and leaves room in the output for the thinking; only the text counts as the answer, and the thinking goes to the logs. A smoke test against the fake engine (2026-10-16, 3 conversations, 17 calls, $0.082) showed the tool calls work as written; it also led to the reminder, the separate thumbnail cap, the French-only rule for anything the visitor reads, and the commune article fix. A turn cost about $0.02-0.04 through OpenRouter. A second smoke test after the method (2026-10-16, words only, fake engine, 3 conversations, 18 calls, $0.062): the model looked before it searched, gave a why at every step, ran `more_like` from a vase it had looked at, hit the 3-search stop and the stale stop, and ended a "gold Roman dish with coins" search with `found: none` and the closest coins and dishes.
 
 ### 8.2 The MCP connector
 
@@ -493,35 +334,17 @@ The site is also a remote MCP server (`miroir.web.mcp`, `mcp_tools`, `mcp_photo`
 
 - **What we log:** each search's query (image hash, box, text, filters), returned refs and timing. Query images are stored only for logged-in testers who agreed in writing.
 - **Deletion:** test photos and logs are deleted at the end of the PoC.
-- **Third parties:** only `publishable` collection images, Commons photos and test-set queries go to outside model services. One exception: open models on our own GPU machines (Modal until 2026-11-03, Scaleway since) embed every image for the full-sample index (§7.3, `--all-images`), publishable or not; approved by the project owner on 2026-10-13. OpenRouter never gets them. Testers' photos stay on our machines unless the rule in §4 applies. *Exception: the agentic search (§8.1) sends the visitor's photo, and thumbnails of publishable images, to Mistral Large 4 through OpenRouter (on Mistral's own API when only that key is set); the page says so before the visitor starts. The MCP connector's `delegate_search` (§8.2) does the same with the caller's photo and words, and says so in its description; its results, like `search`'s and `fetch`'s, link only to publishable images.*
+- **Third parties:** only `publishable` collection images, Commons photos and test-set queries go to outside model services. One exception: open models on our own GPU machines (Modal until 2026-11-03, Scaleway since) embed every image for the full-sample index (§7.3, `--all-images`), publishable or not; approved by the project owner on 2026-10-13. OpenRouter never gets them.
+- **Testers' photos** stay on our machines, with three exceptions:
+  - *Archive print captions on the CPU site.* When a photo search (the page's, or the MCP connector's `search`, which returns the caption) takes the photo for an archive print on its card, the site paints the print over and sends the card alone to Mistral Large 4, on Mistral's own API (through OpenRouter when only that key is set), one call a photo, under a cap per day (`Settings.caption_day_usd`; at 0 nothing is ever sent). The print itself never leaves. The results page then says the card went to that model (`miroir.web.hosted_caption`).
+  - *The agentic search* (§8.1) sends the visitor's photo, the part they frame, and thumbnails of publishable images to Mistral Large 4 through OpenRouter (on Mistral's own API when only that key is set); the page says so before the visitor starts.
+  - *The MCP connector's `delegate_search`* (§8.2) does the same with the caller's photo and words, and says so in its description; its results, like `search`'s and `fetch`'s, link only to publishable images.
+
+  Any other case needs the rule in §4: a closed model that wins a place in the stack, and testers who agreed in writing.
 
 ## 10. Repository layout
 
-As it stands on 2026-10-19. The plan also had `api/`, a SvelteKit `web/` and `docker-compose.yml`; all three were dropped (§2).
-
-```
-miroir/
-  pyproject.toml   one uv project, Python 3.12; extras `jobs` (torch…, for remote jobs only), `api` (FastAPI), `openrouter`, `scaleway`
-  Makefile         `make check` (ruff, pyright strict, pytest), `make fmt`
-  LICENSE          Licence Ouverte 2.0 (Etalab)
-  CLAUDE.md        contributor rules; CODING_STANDARDS.md
-  docs/            functional-spec.md, technical-spec.md, experiments.md, results.md, prototype.md, developpement.md, t6-guide.md
-  scripts/         pop_full_export.py, the full POP export (§3.4)
-  src/miroir/
-    config.py      every setting and path (MIROIR_DATA_DIR, MIROIR_EXPORTS_DIR, WEB_INDEX)
-    cli/           the `miroir` command, one module per group (records, eval, web, scw...); thin
-    records/       record model, mappers per base, Parquet store  (`miroir records build`, `build-full`)
-    images/        image helpers (fetch, colour, perceptual hash, finding a print on its card); no local image store
-    commons/       Wikimedia Commons photos for T2, T2b, T8c and the F2 gallery
-    geo/           positions of records and photos (H2)
-    jobs/          remote model work: OpenRouter and Mistral calls, the GPU runner, Scaleway machines and buckets, the demo machine, the wake page (a Serverless Function), spend and privacy checks
-    remote/        model code run only on a Scaleway GPU machine; the one place torch may be imported
-    index/         the type guess, PCA test, the pop-all bundle (no OpenSearch)
-    eval/          test set builders, scoring, every step's experiment code
-    web/           the website: FastAPI app, ranking, card levels, agentic search, built page in ui/
-  tests/           unit tests; fixtures/ holds real export lines
-  eval/            results/ (committed). Test sets live in MIROIR_DATA_DIR
-``` Data and images live outside the repository, in `MIROIR_DATA_DIR` (default `~/miroir-data`). The exports are read from `MIROIR_EXPORTS_DIR` and never written to.
+Data lives in `MIROIR_DATA_DIR`, outside the repository, and the exports in `MIROIR_EXPORTS_DIR` are never written to.
 
 ## 11. Sizing
 
@@ -537,18 +360,11 @@ miroir/
 
 Measured 2026-10-13 for an investment decision. Every figure below comes from the October export (§3.4), a download test on Modal, or the Modal bills of the July full run (§7.3); each says which.
 
-```sh
-uv run miroir records build-full              # exports-full -> full-pop/ tables and counts, about 2 minutes
-uv run miroir records build-full --count-only # recount only, 40 s
-```
-
-The download test ran on Modal (`miroir records fetch-probe`, removed on 2026-11-03 with the rest of the Modal code).
-
-`build-full` writes `MIROIR_DATA_DIR/full-pop/records.parquet` and `images.parquet` (same schema as the July tables, which it leaves alone), `report.json` with every count below, and `lists/<name>.txt`, one `image_id` per distinct file, for each option: `unique`, `covers`, `entity-covers`, `buildings`, `objects`, `unlinked`. An embedding run takes a list as its gallery.
+The tables take about 2 minutes to build, a recount 40 s. The download test ran on Modal (its code went with the rest of the Modal code on 2026-11-03).
 
 **Mappers.** Joconde, Mémoire and Rose Valland keep their July fields. Mérimée: title `TICO`, period `SCLE` and `DATE`, place `REG`, `DPT_LETTRE`, `COM`. Palissy: title `TITR` then `TICO`, domain `CATE`, same places. Muséofile: museum name `NOMOFF`, `HIST` and `ATOUT`, domains `DOMPAL`. Two skips are new. The bucket keeps copies of Joconde images under other names (`M500145_0001074_P.JPG` beside `0001074.jpg`, or the same name in other letter case): the mapper keeps one file per name (`RENAMED_COPY`, 800,401 files, half of Joconde). Old links and documents in image lists (12,761 PDFs, web addresses, `[object Object]`) are skipped (`NOT_AN_IMAGE`).
 
-**Publishable.** Same rule as today where the field exists: Mémoire `DIFF`. The open-data Joconde file has no `DIFFU`, so a Joconde record is publishable only when the July export holds it with `DIFFU` other than "non": 28,404 of 605,160. Mérimée and Palissy have no rights field; a record is publishable when every image it lists is a Mémoire photo of a Mémoire record that allows reproduction; a file of its own in the bucket (`merimee/<REF>/…`) has no rights source and closes it. Rose Valland: publishable, as today. Muséofile: not publishable until a rights source exists. Unknown means not publishable: a missing `DIFF` or `DIFFU` closes the record, and a list value is read whole. `build-full` stops when a Mémoire line has no `DIFF` field or when no Mémoire record comes out closed, the signs that the export did not map the rights column. In all, 1,097,443 distinct images (51%) may go to outside services (counted before Mérimée and Palissy bucket files and Muséofile were closed; the next build gives the new count). This does not limit our open models on Modal (§9).
+**Publishable.** Same rule as today where the field exists: Mémoire `DIFF`. The open-data Joconde file has no `DIFFU`, so a Joconde record is publishable only when the July export holds it with `DIFFU` other than "non": 28,404 of 605,160. Mérimée and Palissy have no rights field; a record is publishable when every image it lists is a Mémoire photo of a Mémoire record that allows reproduction; a file of its own in the bucket (`merimee/<REF>/…`) has no rights source and closes it. Rose Valland: publishable, as today. Muséofile: not publishable until a rights source exists. Unknown means not publishable: a missing `DIFF` or `DIFFU` closes the record, and a list value is read whole. `build-full` stops when a Mémoire line has no `DIFF` field or when no Mémoire record comes out closed, the signs that the export did not map the rights column. In all, 1,097,443 distinct images (51%) may go to outside services (counted before Mérimée and Palissy bucket files and Muséofile were closed; the next build gives the new count). This does not limit our open models on Scaleway (§9).
 
 **What "all of POP" holds.** Every POP record with an image and an open-data record (Enluminures, 76,373 records read one page at a time, is not in the export):
 
@@ -600,7 +416,7 @@ Within a record, one picture saved twice is rare once renamed copies go: 4 of 77
 
 The $7.54 of §7.3 covered 137,775 images, but 21,785 of them reused earlier vectors; per image paid, the July run cost $61.52 per million, not $55. Its bills include one crash and restart (a scan over Pillow's pixel limit), so the rate already carries some waste. The Commons gallery run (F2, 10,221 images) cost $49.5 per million; the July rate is the cautious one. The 119,188 images already embedded in July keep their ids and are reused (`--reuse`).
 
-**Options.** Times assume the July set-up: 8 containers fill, then 8 L4s run A7 while 3 run A3. A7 and A3 take about the same time; twice the GPUs halves the time at the same cost, if Modal grants them. The "with margin" column adds 25% for failed chunks and restarts.
+**Options.** Times assume the July set-up: 8 containers fill, then 8 L4s run A7 while 3 run A3. A7 and A3 take about the same time; twice the GPUs halves the time at the same cost. The "with margin" column adds 25% for failed chunks and restarts.
 
 | Option | Images | New to embed | Cost | With margin | Wall time | A7 vectors (fp16) | A3 vectors fp16 / fp32 |
 |---|---|---|---|---|---|---|---|
@@ -612,15 +428,15 @@ The $7.54 of §7.3 covered 137,775 images, but 21,785 of them reused earlier vec
 
 (b) as asked saves little: a Mémoire record is one photo, and Mémoire is 59% of the files. (b′) keeps one image per building or object: the cover of its own Mérimée, Palissy or Joconde record, else its first Mémoire photo. It halves the cost, but a building then has one view, where today's results on phone photos of buildings come from having many (T2: buildings with Commons views in the index are found 58.6% of the time in the top 10, against 24.9% without; §7.3, prototype.md). (c) costs the same as (a) in two steps and lets us stop after step 1.
 
-**What the serving side must hold.** Raw, no compression (compressed vectors: last paragraph of this section). A7 is 768 numbers a vector, A3 8,448; fp16 takes 2 bytes a number, fp32 4. Today's site keeps 147,000 vectors of each model, about 2.5 GB, on one L4 (24 GB) beside four models, the caption reader alone about 9 GB.
+**What the serving side must hold.** Raw, no compression (compressed vectors: last paragraph of this section). A7 is 768 numbers a vector, A3 8,448; fp16 takes 2 bytes a number, fp32 4. In October 2026 the site kept 147,000 vectors of each model, about 2.5 GB, on one L4 (24 GB) beside four models, the caption reader alone about 9 GB.
 
-- (a): 39 GB in fp16 (79 GB in fp32). No longer fits an L4: it needs an 80 GB GPU (an A100 costs about 2.7 times the site's L4 per hour while awake), the vectors in CPU memory (a container with 48 GB or more; one search reads all 36 GB of A3 vectors, an estimated 2 s on CPU against 20 ms on an A100), or compression. A cold start must also load 39 GB from the volume, where today's 2.5 GB take part of the 50–110 s.
+- (a): 39 GB in fp16 (79 GB in fp32). No longer fits an L4: it needs an 80 GB GPU (an A100 costs about 2.7 times the site's L4 per hour while awake), the vectors in CPU memory (a container with 48 GB or more; one search reads all 36 GB of A3 vectors, an estimated 2 s on CPU against 20 ms on an A100), or compression. A cold start must also load 39 GB from the volume, where the October 2.5 GB took part of the 50–110 s.
 - (c) step 1: 13.4 GB in fp16. Fits an L4 only if the caption reader leaves the GPU; else an L40S (48 GB, about twice the L4's price).
 - Records: 2.1 million instead of 101,000 for the record pages and the BM25 word index; the tables take 330 MB on disk.
 
 **What these figures assume.** Modal prices of 2026-10-12 (they were in `jobs/modal_spec.py`, removed on 2026-11-03). The same models, sizes and code as July; a GPU that ran faster or slower changes cost in step. Image mix: the July run held the same kinds of images, but more large Rose Valland scans (12% of images against 1%), which slow the fill; the models read 512 px copies, so file size does not change what they cost. Download speed from 14 minutes of July fill, not from hours; a slower bucket over hours lengthens the fill, not the cost (CPU time costs $1.74 per million). One percent of images will fail and get no vector.
 
-**Compressed search vectors (results.md "Storage for all of POP").** Raw, (a) needs 39 GB of GPU. Stored as `full-f2-shortlist` is (`IndexSpec.a3_shortlist_dims`, `miroir.web.store`), for the 2.14 million files of (a): EmbeddingGemma 2 (3.3 GB, float16) and MegaLoc reduced by PCA to 1,024 dims (4.4 GB in float16, 2.2 GB in int8) on the GPU; every MegaLoc vector whole in int8 (18 GB) in host memory. A photo search shortlists the 2,000 closest images by each model, then scores the shortlist exactly: every tune set within 1 point of today. Images off the shortlist keep their reduced cosine, capped at the lowest exact one, so they stay in the ranking (words can still lift them) and both models are min-max scaled over the same entities; until 2026-11 they scored -inf, which the 1-point figure was measured with. On an L4 at 3 million images (a ceiling) the vector step takes 87 ms and today's NumPy ranking 236 ms. So all of POP should run on the site's L4 (24 GB): 7.7 GB of vectors beside the models (about 12 GB with the caption reader; not yet measured together, and int8 on the GPU would save 2.2 GB more), with 48 GB of host memory: about $1.37 an hour while awake, against $1.18 today.
+**Compressed search vectors (results.md "Storage for all of POP").** Raw, (a) needs 39 GB of GPU. Stored as `full-f2-shortlist` is (`IndexSpec.a3_shortlist_dims`, `miroir.web.store`), for the 2.14 million files of (a): EmbeddingGemma 2 (3.3 GB, float16) and MegaLoc reduced by PCA to 1,024 dims (4.4 GB in float16, 2.2 GB in int8) on the GPU; every MegaLoc vector whole in int8 (18 GB) in host memory. A photo search shortlists the 2,000 closest images by each model, then scores the shortlist exactly: every tune set within 1 point of today. Images off the shortlist keep their reduced cosine, capped at the lowest exact one, so they stay in the ranking (words can still lift them) and both models are min-max scaled over the same entities; until 2026-11 they scored -inf, which the 1-point figure was measured with. On an L4 at 3 million images (a ceiling) the vector step takes 87 ms and today's NumPy ranking 236 ms. So in October all of POP looked set to run on the site's L4 (24 GB): 7.7 GB of vectors beside the models (about 12 GB with the caption reader; never measured together), with 48 GB of host memory: about $1.37 an hour while awake, against $1.18 then. *Built instead (results.md, "A site without a GPU"):* a CPU machine with no GPU (POP2-HM-8C-64G, €0.42 an hour) serves `pop-full-crops-cpu`, 4.8 million image rows, in 25 to 27.6 GB of memory, with FAISS IVF-PQ shortlists, EmbeddingGemma 2 scanned in int8 and MegaLoc rescored from disk; a photo search takes about 7 s (§1).
 
 ## 12. Open technical questions
 

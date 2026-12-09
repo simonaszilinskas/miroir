@@ -67,9 +67,10 @@ WEB_INDEX_MOUNT = "/web-index"
 #: The bundle the site's eval steps and `miroir web dev` read on the Mac (a name from
 #: `miroir.web.bundle.INDEXES`): the July exports, small enough to keep here.
 WEB_INDEX = "full-f2"
-#: The bundle the demo machine serves (`miroir demo`): all of POP, 27.4 GB, kept only in the
-#: index bucket and on the machine's disk. Switching is this line, then `miroir demo install`.
-DEMO_INDEX = "pop-all"
+#: The bundle the demo machine serves (`miroir demo`): the full dump in the CPU form, 192.6 GB,
+#: kept only in the index bucket and on the machine's disk. Switching is this line, then
+#: `miroir demo install`. `pop-all` needs a GPU or 55 GB of memory.
+DEMO_INDEX = "pop-full-crops-cpu"
 
 # Money caps (experiments.md §1 rule 5). Raising one is a project decision: change it here, in
 # a reviewed commit, with the project lead's yes. Settings may only tighten them.
@@ -305,6 +306,25 @@ class Settings(BaseSettings):
     @property
     def full_images_parquet(self) -> Path:
         return self.full_pop_dir / "images.parquet"
+
+    @property
+    def dump_dir(self) -> Path:
+        """Tables built from the ministry's POP dump (`miroir records build-dump`): every
+        `pop-all` record and image, kept as they are, plus what the dump adds."""
+        return self.data_root / "full-dump"
+
+    @property
+    def dump_records_parquet(self) -> Path:
+        return self.dump_dir / "records.parquet"
+
+    @property
+    def dump_images_parquet(self) -> Path:
+        return self.dump_dir / "images.parquet"
+
+    @property
+    def dump_rights_parquet(self) -> Path:
+        """Why each closed record of the dump is closed (`miroir.records.dump.Rights`)."""
+        return self.dump_dir / "rights.parquet"
 
     @property
     def extra_dir(self) -> Path:
