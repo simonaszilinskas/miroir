@@ -1,6 +1,6 @@
 # Search levels and the move to Scaleway
 
-Plan set 2026-11-02, cut down the same day. The ministry's Scaleway project ("Miroir") replaces Modal for compute: GPU machines and Object Storage in Paris. Spend cap: €200 without asking again (`SCW_BUDGET_EUR`; €100 when this plan was set).
+Plan set 2026-11-02, cut down the same day. The ministry's Scaleway project ("Miroir") replaces Modal for compute: GPU machines and Object Storage in Paris. Spend cap: €500 without asking again (`SCW_BUDGET_EUR`; €100 when this plan was set, €200 on 2026-11-05, €250 on 2026-12-04, €500 on 2026-12-09).
 
 ## Why
 

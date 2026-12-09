@@ -89,7 +89,7 @@ uv run miroir scw cleanup        # delete them (asks first; --yes does not)
 in euros, rounded up to the minute. It is kept apart from the dollar budget (`MIROIR_BUDGET_USD`):
 another account pays. Before it starts a machine, the command adds the dearest offer's price
 for the whole of `--max-hours` to the ledger's total and to what machines alive in other
-runs hold, and refuses when that passes `MIROIR_SCW_BUDGET_EUR` (default €200). Its own longest
+runs hold, and refuses when that passes `MIROIR_SCW_BUDGET_EUR` (default €500). Its own longest
 life stays held in the ledger until it is deleted and written down. The plan allows €100 in all
 (search-levels.md); raising the cap is a project decision: `SCW_BUDGET_EUR` in `config.py`.
 

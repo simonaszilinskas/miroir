@@ -196,8 +196,15 @@ Tout POP compte 15 fois plus d'images : il faut s'attendre à une nouvelle baiss
 
 ## Prochaines étapes
 
-1. **Ajouter des photos Commons à tous les bâtiments**, pour mieux reconnaître une façade photographiée sans la position du téléphone. Surtout du téléchargement : quelques euros de calcul.
-2. **Faire des tests avec de vrais utilisateurs**, sur place et en ligne, pour savoir quoi améliorer dans la recherche et dans l'interface.
+Feuille de route pour début 2027, dans l'ordre :
+
+1. **Pages juridiques** : mentions légales, données personnelles (les photos de la recherche agentique partent chez OpenRouter), déclaration d'accessibilité.
+2. **Mesurer la qualité des recherches avec les visiteurs** : un bouton « bonne notice / pas la bonne » sur chaque résultat, qui complète les jeux de test hors ligne et sert de banc d'essai.
+3. **Suivi de l'app** : les erreurs (Sentry) et l'usage (Matomo).
+4. **Comptes utilisateurs** et validation des comptes, ProConnect si l'outil vise les agents publics.
+5. **Tests avec de vrais utilisateurs**, sur place et en ligne.
+
+Ensuite : essayer de nouveaux modèles (Clipstral de Mistral) sur les jeux de test, un cœur d'agent plus simple, une API plus nette pour l'usage par API et MCP, le passage sur OVH, le déploiement par la CI et un audit de sécurité. Point faible à travailler : un bâtiment photographié sans la position du téléphone ; des photos Commons pour tous les bâtiments aideraient (quelques euros de calcul).
 
 ## Annexe : ce que d'autres ont fait
 
