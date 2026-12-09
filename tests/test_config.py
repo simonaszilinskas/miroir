@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from miroir.config import Settings, eval_result_path
+from miroir.config import SCW_BUDGET_EUR, Settings, eval_result_path
 from miroir.records.model import Collection
 
 
@@ -45,7 +45,7 @@ def test_money_caps_may_be_lowered_but_not_raised(monkeypatch: pytest.MonkeyPatc
     with pytest.raises(ValueError, match="reserve"):
         Settings()
     monkeypatch.delenv("MIROIR_BUDGET_RESERVE_USD")
-    monkeypatch.setenv("MIROIR_SCW_BUDGET_EUR", "251")
+    monkeypatch.setenv("MIROIR_SCW_BUDGET_EUR", str(SCW_BUDGET_EUR + 1))
     with pytest.raises(ValueError, match="scw_budget_eur"):
         Settings()
 

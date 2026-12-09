@@ -20,12 +20,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # gitleaks reads the commits a push adds
       - uses: astral-sh/setup-uv@v10.3.0
         with:
           enable-cache: true
+      # Secrets in the commits a push adds. Free on a personal account; an organization
+      # needs a GITLEAKS_LICENSE secret. .gitleaksignore is read automatically.
       - uses: gitleaks/gitleaks-action@v2
-        with:
-          # .gitleaksignore is read automatically.
-          redact: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: uv sync --locked
       - run: make check
